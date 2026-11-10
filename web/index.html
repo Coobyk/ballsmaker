@@ -48,21 +48,21 @@
   .frame { position: relative; width: 100%; aspect-ratio: 1; }
   .eyes { position: absolute; inset: 0; pointer-events: none; transition: transform .16s ease-out; }
   .eye {
-    position: absolute; top: 50%; width: 4%; height: 6%;
+    position: absolute; top: 50%; width: 5%; height: 10%;
     background: #f9f9f9; border-radius: 999px;
     transform: translate(-50%, -50%);
     animation: blink 5.5s infinite;
   }
-  .eye.l { left: 45.75%; }
-  .eye.r { left: 54.25%; }
+  .eye.l { left: 45.5%; }
+  .eye.r { left: 54.5%; }
+  .eyes.e-surprised .eye { width: 6%; height: 6%; border-radius: 50%; }
+  .eyes.e-happy .eye { height: 4.6%; }
+  .eyes.e-sleepy .eye { height: 2.6%; }
+  .eyes.e-wink .eye.r { height: 2.2%; }
   @keyframes blink {
     0%, 93%, 100% { transform: translate(-50%,-50%) scaleY(1); }
     95.5% { transform: translate(-50%,-50%) scaleY(0.08); }
   }
-  .eyes.e-surprised .eye { width: 4.8%; height: 4.8%; border-radius: 50%; }
-  .eyes.e-happy .eye { height: 2.8%; }
-  .eyes.e-sleepy .eye { height: 1.8%; }
-  .eyes.e-wink .eye.r { height: 1.6%; }
   .cell .seed { font-size: 11px; color: #8b8b93; margin: 6px 0; word-break: break-all; }
   .cell button { font-size: 11px; padding: 4px 10px; }
   #status { color: #8b8b93; font-size: 13px; }
