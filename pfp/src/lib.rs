@@ -220,6 +220,9 @@ fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u
             balls.push(child_ball(rng, px, py, pr, 30.0, 55.0));
         }
     }
+    // Seeded size target — blobs read roughly uniform but not
+    // identical, ~50–72% of the canvas.
+    let target = rng.range(0.5, 0.72) as f32;
 
     // 2. Alpha mask at 2× — white circles → 3× box blur ≈ Gaussian
     //    (radius 42 at 900px — 1.5× the site's blur 28, for extra
@@ -310,16 +313,17 @@ fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u
         return None; // empty, or islands — invalid
     }
 
-    // 3b. Resample centred on the centroid at a normalized scale so
-    //     every blob reads the same size at a glance.
+    // 3b. Resample centred on the centroid at a normalized scale —
+    //     `target` varies per seed so blobs vary in size.
     let (ccx, ccy) = (bsx as f32 / bc as f32, bsy as f32 / bc as f32);
     let extent = ((bx1 - bx0).max(by1 - by0) as f32).max(1.0);
-    let scale = (mw as f32 * 0.6 / extent).clamp(0.4, 2.5);
+    let scale = (mw as f32 * target / extent).clamp(0.4, 2.5);
     let mut mask = vec![0u8; mw * mw];
     for y in 0..mw {
         for x in 0..mw {
             // Offset from canvas centre shrinks by `scale`, blowing
-            // small blobs up and shrinking big ones down to ~60%.
+            // small blobs up and shrinking big ones down to the
+            // seeded target extent.
             let ax = ccx + (x as f32 - mw as f32 / 2.0) / scale;
             let ay = ccy + (y as f32 - mw as f32 / 2.0) / scale;
             let (x0, y0) = (ax.floor() as i64, ay.floor() as i64);
