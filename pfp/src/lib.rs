@@ -1,8 +1,7 @@
-//! BallsMaker — seeded metaball-blob avatars. Rust port of
-//! ballsmaker.pages.dev: scatter 4–7 balls, blur, hard alpha-threshold
-//! (the "goo" filter) so they fuse into one blob, then drop auto-placed
-//! capsule eyes on it. Deterministic per seed, so `:::pfp:::` and
-//! `verity bot pfp --seed` reproduce exactly.
+//! BallsMaker — seeded geometric avatars as SVG. One regular shape
+//! (circle, square, triangle, pentagon, hexagon, star, capsule,
+//! diamond) in near-black on off-white, two stadium eye cut-outs.
+//! Deterministic per seed, same seed same face.
 
 use thiserror::Error;
 
@@ -19,7 +18,6 @@ impl From<PfpError> for std::io::Error {
         std::io::Error::new(std::io::ErrorKind::Other, e.to_string())
     }
 }
-use tiny_skia::*;
 
 /// xorshift64* — small, fast, plenty for art.
 struct Rng(u64);
@@ -67,343 +65,125 @@ fn hsl(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
     )
 }
 
-/// One horizontal + vertical box-blur pass on an alpha buffer.
-fn box_blur(a: &mut [u8], w: usize, h: usize, r: usize, tmp: &mut [u8]) {
-    let n = 2 * r + 1;
-    for y in 0..h {
-        let row = y * w;
-        let mut acc: u32 = 0;
-        for x in 0..w {
-            let add = a[row + (x + r).min(w - 1)] as u32;
-            let sub = if x > r { a[row + x - r - 1] as u32 } else { 0 };
-            acc += add;
-            acc = acc.saturating_sub(sub);
-            tmp[row + x] = (acc / n as u32) as u8;
-        }
-    }
-    for x in 0..w {
-        let mut acc: u32 = 0;
-        for y in 0..h {
-            let add = tmp[(y + r).min(h - 1) * w + x] as u32;
-            let sub = if y > r {
-                tmp[(y - r - 1) * w + x] as u32
-            } else {
-                0
-            };
-            acc += add;
-            acc = acc.saturating_sub(sub);
-            a[y * w + x] = (acc / n as u32) as u8;
-        }
-    }
+const BODY: &str = "#0a0a0a";
+
+/// Regular n-gon as a polygon points list around (c,c).
+fn ngon(n: usize, c: f64, r: f64, rot: f64) -> String {
+    (0..n)
+        .map(|i| {
+            let a = rot + i as f64 * std::f64::consts::TAU / n as f64;
+            format!("{:.1},{:.1}", c + r * a.cos(), c + r * a.sin())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-/// Render a BallsMaker blob at `size`×`size`, return PNG bytes.
-/// Black goo blob, white stadium eyes, white bg.
+/// n-gon element; stroke trick rounds the corners by `cr`.
+fn poly(pts: String, cr: f64) -> String {
+    format!(
+        "<polygon points='{pts}' fill='{BODY}' stroke='{BODY}' \
+         stroke-width='{:.1}' stroke-linejoin='round'/>",
+        cr * 2.0
+    )
+}
+
+/// Render a BallsMaker avatar at `size`×`size`, return SVG bytes.
+/// Near-black shape on off-white, two stadium eye cut-outs.
 pub fn render(seed: u64, size: u32) -> Result<Vec<u8>> {
-    render_opts(seed, size, None, true, true)
+    render_opts(seed, size, None, true)
 }
 
 /// [`render`] with knobs: `hue` = bg hue in degrees (None →
-/// off-white), `small` = the optional small-ball layer, `eyes` =
-/// draw the eye pair (false → body only, for live compositing).
+/// off-white), `eyes` = draw the eye pair (false → body only, for
+/// live compositing of cursor-tracking eyes).
 pub fn render_opts(
     seed: u64,
     size: u32,
     hue: Option<f64>,
-    small: bool,
     eyes: bool,
 ) -> Result<Vec<u8>> {
+    if size == 0 {
+        return Err(PfpError::Other("pfp: size 0".into()));
+    }
     let mut rng = Rng(seed.max(1));
-    let s = size as f32;
-    let k = s / 900.0; // the original canvas is 900×900
-    let w = size as usize;
-
-    // Scatter → goo → validate, rerolling until every ball fuses into
-    // ONE blob that fully covers the fixed eyes — islands and
-    // floating eyes are invalid. The rng keeps drawing across
-    // attempts, so a seed always lands on the same accepted scatter.
-    // The disc fallback is unreachable in practice.
-    let cover = (0..32)
-        .find_map(|_| attempt(&mut rng, s, k, w, small))
-        .unwrap_or_else(|| centered_disc(w));
-
-    // 4. Composite: off-white #f9f9f9 bg or a vivid hue → Grok's
-    //    near-black #0a0a0a blob (lerped, not multiplied to #000).
-    let mut px = Pixmap::new(size, size)
-        .ok_or_else(|| PfpError::Other("pfp: pixmap alloc failed".into()))?;
-    let (br_, bg_, bb_) = match hue {
-        Some(h) => hsl(h, 0.62, 0.5),
-        None => (249, 249, 249),
+    let s = size as f64;
+    let c = s * 0.5;
+    let bgc = match hue {
+        Some(h) => {
+            let (r, g, b) = hsl(h, 0.62, 0.5);
+            format!("#{r:02x}{g:02x}{b:02x}")
+        }
+        None => "#f9f9f9".into(),
     };
-    px.fill(Color::from_rgba8(br_, bg_, bb_, 255));
-    const BODY: (u16, u16, u16) = (10, 10, 10); // #0a0a0a
-    for (i, cov) in cover.iter().enumerate() {
-        let c = *cov as u16;
-        if c == 0 {
-            continue;
+
+    // seeded extent ~52–70% of the canvas, and a small tilt so even
+    // symmetric shapes feel less rigid
+    let r = s * rng.range(0.52, 0.7) / 2.0;
+    let tilt = rng.range(-0.12, 0.12);
+    let up = -std::f64::consts::FRAC_PI_2 + tilt;
+    let cr = r * 0.09; // corner rounding for polygons
+
+    let body = match rng.u(8) {
+        0 => format!("<circle cx='{c:.1}' cy='{c:.1}' r='{r:.1}' fill='{BODY}'/>"),
+        1 => {
+            let d = r * 1.9;
+            format!(
+                "<rect x='{:.1}' y='{:.1}' width='{d:.1}' height='{d:.1}' \
+                 rx='{:.1}' fill='{BODY}'/>",
+                c - d / 2.0,
+                c - d / 2.0,
+                r * 0.2
+            )
         }
-        // lerp bg → body at coverage c
-        let dst = px.pixels()[i];
-        px.pixels_mut()[i] = PremultipliedColorU8::from_rgba(
-            ((dst.red() as u16 * (255 - c) + BODY.0 * c) / 255) as u8,
-            ((dst.green() as u16 * (255 - c) + BODY.1 * c) / 255) as u8,
-            ((dst.blue() as u16 * (255 - c) + BODY.2 * c) / 255) as u8,
-            dst.alpha(),
-        )
-        .unwrap_or(dst);
-    }
-
-    if eyes {
-        // 5. Eyes — regular stadium capsules, centred pair. Cut-outs,
-        //    painted in the bg colour so the background shows through.
-        let gap = s * 0.085;
-        let esz = s * 0.04;
-        let (ew, eh) = (esz, esz * 1.5);
-        let ey = s * 0.5;
-        let mut eye = Paint::default();
-        eye.set_color_rgba8(br_, bg_, bb_, 255);
-        eye.anti_alias = true;
-        for ex in [s * 0.5 - gap / 2.0, s * 0.5 + gap / 2.0] {
-            let half = (eh - ew) / 2.0;
-            let mut pb = PathBuilder::new();
-            if let Some(rect) = Rect::from_xywh(ex - ew / 2.0, ey - half, ew, half * 2.0) {
-                pb.push_rect(rect);
-            }
-            pb.push_circle(ex, ey - half, ew / 2.0);
-            pb.push_circle(ex, ey + half, ew / 2.0);
-            if let Some(p) = pb.finish() {
-                px.fill_path(&p, &eye, FillRule::Winding, Transform::identity(), None);
-            }
+        // circumradius scaled so the bbox lands near 2r
+        2 => poly(ngon(3, c, r * 1.16, up), cr), // triangle
+        3 => poly(ngon(5, c, r * 1.05, up), cr), // pentagon
+        4 => poly(ngon(6, c, r, tilt), cr),      // hexagon, flat-top
+        5 => poly(star(c, r * 1.1, up), cr),     // 5-point star
+        6 => {
+            let (w, h) = (r * 1.25, r * 2.0);
+            format!(
+                "<rect x='{:.1}' y='{:.1}' width='{w:.1}' height='{h:.1}' \
+                 rx='{:.1}' fill='{BODY}'/>",
+                c - w / 2.0,
+                c - h / 2.0,
+                w / 2.0
+            )
         }
-    }
+        _ => poly(ngon(4, c, r * 1.41, tilt), cr), // diamond
+    };
 
-    px.encode_png()
-        .map_err(|e| PfpError::Other(format!("pfp: png encode: {e}")))
-}
-
-/// One scatter+render attempt. Returns the coverage mask only when
-/// the goo fuses into a single connected blob that fully covers both
-/// fixed eyes — the two invariants of a valid BallsMaker face.
-fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u8>> {
-    let mw = w * 2;
-
-    // 1. Ball scatter — exactly one big ball near the centre, then
-    //    2–3 medium balls hugging it (capped at 0.7× the big ball so
-    //    they stay bumps, not rival lobes), then (optionally, and
-    //    only on top of ≥2 mediums) 2–3 small balls hugging a small
-    //    ball or the big one. Every child centres inside its parent
-    //    but pokes well past the rim, so all balls touch and the
-    //    goo can't form islands — or perfect circles.
-    let (bx, by) = (
-        s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
-        s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
+    let mut svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {size} {size}'>\
+         <rect width='{size}' height='{size}' fill='{bgc}'/>{body}"
     );
-    let big_r = rng.range(100.0, 150.0) as f32 * k;
-    let mut balls = vec![(bx, by, big_r)];
-    let n_med = (2 + rng.u(2)) as usize;
-    for _ in 0..n_med {
-        balls.push(child_ball(rng, bx, by, big_r, 60.0, (big_r as f64 * 0.7).min(100.0)));
-    }
-    if small && n_med >= 2 {
-        // twos or threes — never a lonely one
-        for _ in 0..2 + rng.u(2) {
-            // centre inside a small ball when one exists, else the
-            // big one — same hugging rule as the mediums
-            let (px, py, pr) = if balls.len() > 1 + n_med {
-                balls[1 + n_med + rng.u((balls.len() - 1 - n_med) as u64) as usize]
-            } else {
-                balls[0]
-            };
-            balls.push(child_ball(rng, px, py, pr, 30.0, (pr as f64).min(55.0)));
+    if eyes {
+        // stadium cut-outs — rect with rx = w/2, painted bg colour
+        let (gap, ew, eh, ey) = (s * 0.085, s * 0.04, s * 0.06, s * 0.5);
+        for ex in [c - gap / 2.0, c + gap / 2.0] {
+            svg += &format!(
+                "<rect x='{:.1}' y='{:.1}' width='{ew:.1}' height='{eh:.1}' \
+                 rx='{:.1}' fill='{bgc}'/>",
+                ex - ew / 2.0,
+                ey - eh / 2.0,
+                ew / 2.0
+            );
         }
     }
-    // Seeded size target — blobs read roughly uniform but not
-    // identical, ~50–72% of the canvas.
-    let target = rng.range(0.5, 0.72) as f32;
-
-    // 2. Alpha mask at 2× — white circles → 3× box blur ≈ Gaussian
-    //    (radius 42 at 900px — 1.5× the site's blur 28, for extra
-    //    goo fusion) → hard threshold at 0.5.
-    let mut alpha = vec![0u8; mw * mw];
-    {
-        let mut px = Pixmap::new(mw as u32, mw as u32)?;
-        let mut paint = Paint::default();
-        paint.set_color_rgba8(255, 255, 255, 255);
-        paint.anti_alias = false;
-        for &(x, y, r) in &balls {
-            let mut pb = PathBuilder::new();
-            pb.push_circle(x * 2.0, y * 2.0, r * 2.0);
-            if let Some(p) = pb.finish() {
-                px.fill_path(&p, &paint, FillRule::Winding, Transform::identity(), None);
-            }
-        }
-        for (i, p) in px.pixels().iter().enumerate() {
-            alpha[i] = p.alpha();
-        }
-    }
-    let mut tmp = vec![0u8; mw * mw];
-    let br = (42.0 * k).max(4.0) as usize;
-    for _ in 0..3 {
-        box_blur(&mut alpha, mw, mw, br, &mut tmp);
-    }
-
-    // 3a. Threshold → largest connected component via flood fill.
-    //    bc == total means every ball fused into one island.
-    let mut total = 0u64;
-    for y in 0..mw {
-        for x in 0..mw {
-            let on = alpha[y * mw + x] >= 128;
-            alpha[y * mw + x] = if on { 255 } else { 0 };
-            total += on as u64;
-        }
-    }
-    let mut vis = vec![0u8; mw * mw];
-    let mut stack: Vec<u32> = Vec::new();
-    let (mut bc, mut bsx, mut bsy) = (0u64, 0u64, 0u64);
-    let (mut bx0, mut bx1, mut by0, mut by1) = (0usize, 0usize, 0usize, 0usize);
-    for i in 0..mw * mw {
-        if alpha[i] == 0 || vis[i] != 0 {
-            continue;
-        }
-        let (mut cc, mut csx, mut csy) = (0u64, 0u64, 0u64);
-        let (mut cx0, mut cx1, mut cy0, mut cy1) = (mw, 0usize, mw, 0usize);
-        stack.push(i as u32);
-        vis[i] = 1;
-        while let Some(p) = stack.pop() {
-            let p = p as usize;
-            let (px, py) = (p % mw, p / mw);
-            cc += 1;
-            csx += px as u64;
-            csy += py as u64;
-            cx0 = cx0.min(px);
-            cx1 = cx1.max(px);
-            cy0 = cy0.min(py);
-            cy1 = cy1.max(py);
-            macro_rules! n {
-                ($q:expr) => {
-                    let q = $q;
-                    if alpha[q] != 0 && vis[q] == 0 {
-                        vis[q] = 1;
-                        stack.push(q as u32);
-                    }
-                };
-            }
-            if px > 0 {
-                n!(p - 1);
-            }
-            if px + 1 < mw {
-                n!(p + 1);
-            }
-            if py > 0 {
-                n!(p - mw);
-            }
-            if py + 1 < mw {
-                n!(p + mw);
-            }
-        }
-        if cc > bc {
-            (bc, bsx, bsy) = (cc, csx, csy);
-            (bx0, bx1, by0, by1) = (cx0, cx1, cy0, cy1);
-        }
-    }
-    if bc == 0 || bc != total {
-        return None; // empty, or islands — invalid
-    }
-
-    // 3b. Resample centred on the centroid at a normalized scale —
-    //     `target` varies per seed so blobs vary in size.
-    let (ccx, ccy) = (bsx as f32 / bc as f32, bsy as f32 / bc as f32);
-    let extent = ((bx1 - bx0).max(by1 - by0) as f32).max(1.0);
-    let scale = (mw as f32 * target / extent).clamp(0.4, 2.5);
-    let mut mask = vec![0u8; mw * mw];
-    for y in 0..mw {
-        for x in 0..mw {
-            // Offset from canvas centre shrinks by `scale`, blowing
-            // small blobs up and shrinking big ones down to the
-            // seeded target extent.
-            let ax = ccx + (x as f32 - mw as f32 / 2.0) / scale;
-            let ay = ccy + (y as f32 - mw as f32 / 2.0) / scale;
-            let (x0, y0) = (ax.floor() as i64, ay.floor() as i64);
-            let (fx, fy) = (ax - x0 as f32, ay - y0 as f32);
-            let g = |gx: i64, gy: i64| -> f32 {
-                if gx >= 0 && gy >= 0 && (gx as usize) < mw && (gy as usize) < mw {
-                    alpha[gy as usize * mw + gx as usize] as f32
-                } else {
-                    0.0
-                }
-            };
-            let v = (g(x0, y0) * (1.0 - fx) + g(x0 + 1, y0) * fx) * (1.0 - fy)
-                + (g(x0, y0 + 1) * (1.0 - fx) + g(x0 + 1, y0 + 1) * fx) * fy;
-            mask[y * mw + x] = if v >= 128.0 { 255 } else { 0 };
-        }
-    }
-    if !eyes_covered(&mask, mw) {
-        return None; // eyes would float — invalid
-    }
-
-    // 3c. Downsample 2× → soft coverage edge.
-    let mut cover = vec![0u8; w * w];
-    for y in 0..w {
-        for x in 0..w {
-            let i = y * 2 * mw + x * 2;
-            cover[y * w + x] = ((mask[i] as u16
-                + mask[i + 1] as u16
-                + mask[i + mw] as u16
-                + mask[i + mw + 1] as u16)
-                / 4) as u8;
-        }
-    }
-    Some(cover)
+    svg += "</svg>";
+    Ok(svg.into_bytes())
 }
 
-/// Child ball hugging a parent: centre inside the parent (d < pr)
-/// and rim well past its edge — d ∈ (pr − 0.65·r, pr) puts 35–100%
-/// of the child's radius outside, so bumps actually read instead of
-/// melting into a near-circle under the blur.
-fn child_ball(rng: &mut Rng, px: f32, py: f32, pr: f32, lo: f64, hi: f64) -> (f32, f32, f32) {
-    let r = rng.range(lo, hi.max(lo)) as f32;
-    let a = rng.range(0.0, std::f64::consts::TAU) as f32;
-    let d_min = (pr - 0.65 * r).max(0.0);
-    let d = d_min + rng.f() as f32 * (pr - d_min);
-    (px + a.cos() * d, py + a.sin() * d, r)
-}
-
-/// Do the stadium eyes land fully on the blob? Checked in 2× mask
-/// space at the same positions/sizes they're drawn.
-fn eyes_covered(mask: &[u8], mw: usize) -> bool {
-    let mid = mw as f32 * 0.5;
-    let (hw, hh) = (0.02 * mw as f32, 0.03 * mw as f32); // half w,h
-    let ch = hh - hw; // stadium cap-centre offset
-    for ecx in [mid - 0.0425 * mid * 2.0, mid + 0.0425 * mid * 2.0] {
-        let r = (hh + 1.0) as i64;
-        let (cx, cy) = (ecx as i64, mid as i64);
-        for y in (cy - r).max(0)..(cy + r).min(mw as i64) {
-            for x in (cx - r).max(0)..(cx + r).min(mw as i64) {
-                let (ax, ay) = ((x as f32 - ecx).abs(), (y as f32 - mid).abs());
-                let inside = ax <= hw
-                    && (ay <= ch || ax * ax + (ay - ch) * (ay - ch) <= hw * hw);
-                if inside && mask[y as usize * mw + x as usize] != 255 {
-                    return false;
-                }
-            }
-        }
-    }
-    true
-}
-
-/// Unconditional fallback: a centred disc. Always one component
-/// covering the eyes.
-fn centered_disc(w: usize) -> Vec<u8> {
-    let r = 0.3 * w as f32;
-    let c = w as f32 * 0.5;
-    let mut cover = vec![0u8; w * w];
-    for y in 0..w {
-        for x in 0..w {
-            let (dx, dy) = (x as f32 - c, y as f32 - c);
-            cover[y * w + x] = if dx * dx + dy * dy <= r * r { 255 } else { 0 };
-        }
-    }
-    cover
+/// 5-point star points list around (c,c), outer r, inner 0.45·r.
+fn star(c: f64, r: f64, rot: f64) -> String {
+    (0..10)
+        .map(|i| {
+            let rr = if i % 2 == 0 { r } else { r * 0.45 };
+            let a = rot + i as f64 * std::f64::consts::TAU / 10.0;
+            format!("{:.1},{:.1}", c + rr * a.cos(), c + rr * a.sin())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Stable seed for a bot name — same name, same face, unless an
@@ -423,10 +203,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn renders_png() {
-        let png = render(42, 256).unwrap();
-        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
-        assert!(png.len() > 500);
+    fn renders_svg() {
+        let svg = render(42, 256).unwrap();
+        assert!(svg.starts_with(b"<svg"));
+        assert!(svg.len() > 200);
     }
 
     #[test]

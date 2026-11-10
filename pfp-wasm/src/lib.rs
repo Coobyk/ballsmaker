@@ -8,27 +8,25 @@ thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Render an avatar. `hue < 0` = white bg, `small != 0` = small layer,
-/// `eyes != 0` = draw eyes. Returns a pointer into wasm
-/// memory.
+/// Render an avatar SVG. `hue < 0` = off-white bg, `eyes != 0` =
+/// draw eyes. Returns a pointer into wasm memory.
 #[no_mangle]
-pub extern "C" fn pfp_render(seed: u64, size: u32, hue: f64, small: u32, eyes: u32) -> *mut u8 {
-    let png = verity_pfp::render_opts(
+pub extern "C" fn pfp_render(seed: u64, size: u32, hue: f64, eyes: u32) -> *mut u8 {
+    let svg = verity_pfp::render_opts(
         seed,
         size.max(8).min(1024),
         if hue < 0.0 { None } else { Some(hue) },
-        small != 0,
         eyes != 0,
     )
     .unwrap_or_default();
     OUT.with(|o| {
         let mut o = o.borrow_mut();
-        *o = png;
+        *o = svg;
         o.as_mut_ptr()
     })
 }
 
-/// Length of the last rendered PNG in bytes.
+/// Length of the last rendered SVG in bytes.
 #[no_mangle]
 pub extern "C" fn pfp_len() -> usize {
     OUT.with(|o| o.borrow().len())

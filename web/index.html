@@ -92,7 +92,6 @@
     <button id="byname">seed from name</button>
     <label>seed <input id="seed" type="number" value="42" /></label>
     <label>hue <input id="hue" type="range" min="-1" max="360" value="-1" /> <span id="huev">auto-white</span></label>
-    <label><input id="smalls" type="checkbox" checked /> small balls</label>
     <button id="roll"><svg class="ic"><use href="#i-dice"/></svg> reroll</button>
     <button id="add" class="primary"><svg class="ic"><use href="#i-plus"/></svg> add</button>
     <span id="status"></span>
@@ -130,12 +129,11 @@ const EMOS = ["", "e-surprised", "e-happy", "e-sleepy", "e-wink"];
 
 function render(seed) {
   const hue = parseFloat(document.getElementById("hue").value);
-  const small = document.getElementById("smalls").checked ? 1 : 0;
   // eyes=0 → body only; the eyes are DOM so they can track the cursor
-  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, small, 0);
+  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, 0);
   const len = wasm.pfp_len();
   const bytes = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
-  const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
   const ec = hue < 0 ? "#f9f9f9" : `hsl(${hue}, 62%, 50%)`;
   const emo = EMOS[Math.floor(Math.random() * EMOS.length)];
   const cell = document.createElement("div");
@@ -148,11 +146,11 @@ function render(seed) {
   cell.querySelectorAll(".eye").forEach(e => e.style.animationDelay = dl + "s");
   cell.querySelector("button").onclick = () => {
     // bake the eyes back in for the download
-    const p2 = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, small, 1);
+    const p2 = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, 1);
     const b = new Uint8Array(wasm.memory.buffer, p2, wasm.pfp_len()).slice();
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([b], { type: "image/png" }));
-    a.download = `ballsmaker-${seed}.png`;
+    a.href = URL.createObjectURL(new Blob([b], { type: "image/svg+xml" }));
+    a.download = `ballsmaker-${seed}.svg`;
     document.body.appendChild(a);
     a.click();
     a.remove();

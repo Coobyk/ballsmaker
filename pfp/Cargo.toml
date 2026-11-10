@@ -5,5 +5,4 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
-tiny-skia = { version = "0.11", features = ["png-format"] }
 thiserror = "2"

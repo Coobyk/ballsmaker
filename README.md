@@ -2,10 +2,12 @@
 
 # BallsMaker
 
-Seeded metaball-blob avatar generator. Black goo blobs with white
-stadium eyes — deterministic per seed, same seed same face.
+Seeded geometric avatar generator. Near-black shapes — circles,
+squares, triangles, pentagons, hexagons, stars, capsules, diamonds —
+with stadium eye cut-outs. Emitted as SVG; deterministic per seed,
+same seed same face.
 
-- `pfp/` — pure-Rust renderer (tiny-skia), used by
+- `pfp/` — pure-Rust SVG generator, used by
   [verity](https://github.com/Coobyk/verity) bots for their pfps
 - `pfp-wasm/` — `extern "C"` WASM wrapper, no wasm-bindgen
 - `web/` — preview site, deployed to
