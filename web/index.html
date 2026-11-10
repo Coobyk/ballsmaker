@@ -26,9 +26,16 @@
   }
   input[type=range] { width: 110px; accent-color: #8ab4f8; }
   button {
+    display: inline-flex; align-items: center; gap: 6px;
     background: #2a2a30; color: #e8e8ea; border: 1px solid #3a3a41;
     border-radius: 6px; padding: 6px 14px; font: inherit; cursor: pointer;
   }
+  .ic {
+    width: 14px; height: 14px; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  .cell .ic { width: 12px; height: 12px; }
   button:hover { background: #35353c; }
   button.primary { background: #2563eb; border-color: #2563eb; }
   button.primary:hover { background: #1d4fd7; }
@@ -44,6 +51,20 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-dice" viewBox="0 0 24 24">
+    <rect width="18" height="18" x="3" y="3" rx="2"/>
+    <path d="M16 8h.01M8 8h.01M8 16h.01M16 16h.01M12 12h.01"/>
+  </symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24">
+    <path d="M5 12h14M12 5v14"/>
+  </symbol>
+  <symbol id="i-download" viewBox="0 0 24 24">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+    <path d="m7 10 5 5 5-5"/>
+    <path d="M12 15V3"/>
+  </symbol>
+</svg>
 <main>
   <h1>BallsMaker <span style="color:#8ab4f8">wasm</span></h1>
   <div class="sub">verity-pfp running in your browser — same renderer the bots use</div>
@@ -53,8 +74,8 @@
     <button id="byname">seed from name</button>
     <label>seed <input id="seed" type="number" value="42" /></label>
     <label>hue <input id="hue" type="range" min="-1" max="360" value="-1" /> <span id="huev">auto-white</span></label>
-    <button id="roll">🎲 reroll</button>
-    <button id="add" class="primary">+ add</button>
+    <button id="roll"><svg class="ic"><use href="#i-dice"/></svg> reroll</button>
+    <button id="add" class="primary"><svg class="ic"><use href="#i-plus"/></svg> add</button>
     <span id="status"></span>
   </div>
 
@@ -96,7 +117,7 @@ function render(seed) {
   cell.className = "cell";
   cell.innerHTML = `<img src="${url}" alt="seed ${seed}" />
     <div class="seed">seed ${seed}</div>
-    <button>download</button>`;
+    <button><svg class="ic"><use href="#i-download"/></svg> download</button>`;
   cell.querySelector("button").onclick = () => {
     const a = document.createElement("a");
     a.href = url; a.download = `ballsmaker-${seed}.png`; a.click();
