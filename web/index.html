@@ -51,7 +51,8 @@
     position: absolute; top: 50%; width: 5%; height: 12%;
     background: #f9f9f9; border-radius: 999px;
     transform: translate(-50%, -50%);
-    transition: width .35s ease, height .35s ease, border-radius .35s ease, rotate .35s ease;
+    transition: width .35s ease, height .35s ease, border-radius .35s ease, rotate .35s ease,
+      translate .15s ease-out, scale .15s ease-out;
     animation: blink 5.5s infinite;
   }
   .eye.l { left: 45.5%; }
@@ -180,15 +181,23 @@ function render(seed) {
   grid.prepend(cell);
 }
 
-// eyes follow the cursor — translate the pair toward it, capped
+// eyes follow the cursor, pseudo-3D: the pair wraps around an
+// imaginary sphere — the edge-nearer (leading) eye moves slower
+// and squashes in width, the trailing eye travels further
 document.addEventListener("mousemove", e => {
   document.querySelectorAll(".eyes").forEach(eyes => {
     const f = eyes.parentElement.getBoundingClientRect();
     const dx = e.clientX - (f.left + f.width / 2);
     const dy = e.clientY - (f.top + f.height / 2);
     const d = Math.hypot(dx, dy) || 1;
-    const t = Math.min(d / 300, 1) * f.width * 0.05;
-    eyes.style.transform = `translate(${dx / d * t}px, ${dy / d * t}px)`;
+    const nx = dx / d, ny = dy / d;
+    const t = Math.min(d / 300, 1) * f.width * 0.055;
+    [...eyes.children].forEach((el, i) => {
+      const s = i === 0 ? -1 : 1; // l/r side sign
+      const m = 1 - s * nx * 0.35; // leading eye lags, trailing leads
+      el.style.translate = `${nx * t * m}px ${ny * t * m}px`;
+      el.style.scale = `${(1 - s * nx * 0.3).toFixed(3)} ${(1 - Math.abs(ny) * 0.15).toFixed(3)}`;
+    });
   });
 });
 
