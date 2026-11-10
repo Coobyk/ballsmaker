@@ -162,7 +162,7 @@ pub fn render_opts(
     let path = trace(&field, MW, s / MW as f64);
 
     // eyes adapt to the blob: size and gap scale with its radius
-    let (gap, ew, eh, ey) = (r * 0.32, r * 0.21, r * 0.32, s * 0.5);
+    let (gap, ew, eh, ey) = (r * 0.34, r * 0.24, r * 0.44, s * 0.5);
     let mut svg = format!(
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {size} {size}' \
          data-ex='{c:.1}' data-ey='{ey:.1}' data-ew='{ew:.1}' data-eh='{eh:.1}' \
