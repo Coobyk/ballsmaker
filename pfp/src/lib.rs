@@ -191,21 +191,21 @@ fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u
     let mw = w * 2;
 
     // 1. Ball scatter — exactly one big ball near the centre, then
-    //    1–3 medium balls hugging it (never zero — a lone disc is a
-    //    boring perfect circle), then (optionally, and only on top
-    //    of ≥2 mediums) 2–3 small balls hugging a small ball or the
-    //    big one. Every child centres inside its parent but pokes
-    //    out past the rim, so all balls touch and the goo can't
-    //    form islands.
+    //    2–3 medium balls hugging it (capped at 0.7× the big ball so
+    //    they stay bumps, not rival lobes), then (optionally, and
+    //    only on top of ≥2 mediums) 2–3 small balls hugging a small
+    //    ball or the big one. Every child centres inside its parent
+    //    but pokes well past the rim, so all balls touch and the
+    //    goo can't form islands — or perfect circles.
     let (bx, by) = (
         s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
         s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
     );
     let big_r = rng.range(100.0, 150.0) as f32 * k;
     let mut balls = vec![(bx, by, big_r)];
-    let n_med = (1 + rng.u(3)) as usize;
+    let n_med = (2 + rng.u(2)) as usize;
     for _ in 0..n_med {
-        balls.push(child_ball(rng, bx, by, big_r, 60.0, 100.0));
+        balls.push(child_ball(rng, bx, by, big_r, 60.0, (big_r as f64 * 0.7).min(100.0)));
     }
     if small && n_med >= 2 {
         // twos or threes — never a lonely one
@@ -217,7 +217,7 @@ fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u
             } else {
                 balls[0]
             };
-            balls.push(child_ball(rng, px, py, pr, 30.0, 55.0));
+            balls.push(child_ball(rng, px, py, pr, 30.0, (pr as f64).min(55.0)));
         }
     }
     // Seeded size target — blobs read roughly uniform but not
@@ -359,12 +359,14 @@ fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u
     Some(cover)
 }
 
-/// Child ball hugging a parent: centre inside the parent (d < pr),
-/// rim sticking out (d + r > pr) → d ∈ (pr − r, pr).
+/// Child ball hugging a parent: centre inside the parent (d < pr)
+/// and rim well past its edge — d ∈ (pr − 0.65·r, pr) puts 35–100%
+/// of the child's radius outside, so bumps actually read instead of
+/// melting into a near-circle under the blur.
 fn child_ball(rng: &mut Rng, px: f32, py: f32, pr: f32, lo: f64, hi: f64) -> (f32, f32, f32) {
-    let r = rng.range(lo, hi) as f32;
+    let r = rng.range(lo, hi.max(lo)) as f32;
     let a = rng.range(0.0, std::f64::consts::TAU) as f32;
-    let d_min = (pr - r).max(0.0);
+    let d_min = (pr - 0.65 * r).max(0.0);
     let d = d_min + rng.f() as f32 * (pr - d_min);
     (px + a.cos() * d, py + a.sin() * d, r)
 }
