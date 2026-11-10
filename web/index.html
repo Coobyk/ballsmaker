@@ -48,23 +48,23 @@
   .frame { position: relative; width: 100%; aspect-ratio: 1; }
   .eyes { position: absolute; inset: 0; pointer-events: none; transition: transform .16s ease-out; }
   .eye {
-    position: absolute; top: 50%; width: 5%; height: 12%;
+    position: absolute; top: 50%; width: 6.5%; height: 10%;
     background: #f9f9f9; border-radius: 999px;
     transform: translate(-50%, -50%);
     transition: width .35s ease, height .35s ease, border-radius .35s ease, rotate .35s ease,
       translate .15s ease-out, scale .15s ease-out;
     animation: blink 5.5s infinite;
   }
-  .eye.l { left: 45.5%; }
-  .eye.r { left: 54.5%; }
-  .eyes.e-surprised .eye { width: 6%; height: 6%; border-radius: 50%; }
-  .eyes.e-happy .eye { height: 4.6%; }
-  .eyes.e-sleepy .eye { height: 2.6%; }
-  .eyes.e-wink .eye.r { height: 2.2%; }
-  .eyes.e-nice .eye { height: 7%; border-radius: 60% 60% 999px 999px; }
+  .eye.l { left: 45%; }
+  .eye.r { left: 55%; }
+  .eyes.e-surprised .eye { width: 7.5%; height: 7.5%; border-radius: 50%; }
+  .eyes.e-happy .eye { height: 4.5%; }
+  .eyes.e-sleepy .eye { height: 2.4%; }
+  .eyes.e-wink .eye.r { height: 2%; }
+  .eyes.e-nice .eye { height: 6%; border-radius: 60% 60% 999px 999px; }
   .eyes.e-nice .eye.l { rotate: -7deg; }
   .eyes.e-nice .eye.r { rotate: 7deg; }
-  .eyes.e-angry .eye { height: 7%; }
+  .eyes.e-angry .eye { height: 6%; }
   .eyes.e-angry .eye.l { rotate: 16deg; }
   .eyes.e-angry .eye.r { rotate: -16deg; }
   @keyframes blink {
@@ -196,7 +196,7 @@ document.addEventListener("mousemove", e => {
       const s = i === 0 ? -1 : 1; // l/r side sign
       const m = 1 - s * nx * 0.35; // leading eye lags, trailing leads
       el.style.translate = `${nx * t * m}px ${ny * t * m}px`;
-      el.style.scale = `${(1 - s * nx * 0.3).toFixed(3)} ${(1 - Math.abs(ny) * 0.15).toFixed(3)}`;
+      el.style.scale = `${(1 - s * nx * 0.22).toFixed(3)} ${(1 - Math.abs(ny) * 0.12).toFixed(3)}`;
     });
   });
 });

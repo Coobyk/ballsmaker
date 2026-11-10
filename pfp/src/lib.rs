@@ -168,7 +168,7 @@ pub fn render_opts(
     );
     if eyes {
         // stadium cut-outs — rect with rx = w/2, painted bg colour
-        let (gap, ew, eh, ey) = (s * 0.09, s * 0.05, s * 0.12, s * 0.5);
+        let (gap, ew, eh, ey) = (s * 0.1, s * 0.065, s * 0.1, s * 0.5);
         for ex in [c - gap / 2.0, c + gap / 2.0] {
             svg += &format!(
                 "<rect x='{:.1}' y='{:.1}' width='{ew:.1}' height='{eh:.1}' \
