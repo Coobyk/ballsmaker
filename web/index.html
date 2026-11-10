@@ -48,7 +48,7 @@
   .frame { position: relative; width: 100%; aspect-ratio: 1; }
   .eyes { position: absolute; inset: 0; pointer-events: none; transition: transform .16s ease-out; }
   .eye {
-    position: absolute; top: 50%; width: 5%; height: 10%;
+    position: absolute; top: 50%; width: 5%; height: 12%;
     background: #f9f9f9; border-radius: 999px;
     transform: translate(-50%, -50%);
     animation: blink 5.5s infinite;
@@ -126,6 +126,21 @@ function nameSeed(name) {
 }
 
 const EMOS = ["", "e-surprised", "e-happy", "e-sleepy", "e-wink"];
+let emoIdx = 0; // all blobs share one emotion at a time
+
+function nextEmo() {
+  emoIdx = (emoIdx + 1) % EMOS.length;
+  document.querySelectorAll(".eyes").forEach(e => e.className = "eyes " + EMOS[emoIdx]);
+}
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && !e.target.closest("input,textarea")) {
+    e.preventDefault();
+    nextEmo();
+  }
+});
+document.addEventListener("mousedown", e => {
+  if (e.button === 0 && !e.target.closest("button,input,label,a")) nextEmo();
+});
 
 function render(seed) {
   const hue = parseFloat(document.getElementById("hue").value);
@@ -135,7 +150,7 @@ function render(seed) {
   const bytes = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
   const ec = hue < 0 ? "#f9f9f9" : `hsl(${hue}, 62%, 50%)`;
-  const emo = EMOS[Math.floor(Math.random() * EMOS.length)];
+  const emo = EMOS[emoIdx];
   const cell = document.createElement("div");
   cell.className = "cell";
   cell.innerHTML = `<div class="frame"><img src="${url}" alt="seed ${seed}" />
