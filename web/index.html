@@ -51,6 +51,7 @@
     position: absolute; top: 50%; width: 5%; height: 12%;
     background: #f9f9f9; border-radius: 999px;
     transform: translate(-50%, -50%);
+    transition: width .35s ease, height .35s ease, border-radius .35s ease, rotate .35s ease;
     animation: blink 5.5s infinite;
   }
   .eye.l { left: 45.5%; }
@@ -59,6 +60,12 @@
   .eyes.e-happy .eye { height: 4.6%; }
   .eyes.e-sleepy .eye { height: 2.6%; }
   .eyes.e-wink .eye.r { height: 2.2%; }
+  .eyes.e-nice .eye { height: 7%; border-radius: 60% 60% 999px 999px; }
+  .eyes.e-nice .eye.l { rotate: -7deg; }
+  .eyes.e-nice .eye.r { rotate: 7deg; }
+  .eyes.e-angry .eye { height: 7%; }
+  .eyes.e-angry .eye.l { rotate: 16deg; }
+  .eyes.e-angry .eye.r { rotate: -16deg; }
   @keyframes blink {
     0%, 93%, 100% { transform: translate(-50%,-50%) scaleY(1); }
     95.5% { transform: translate(-50%,-50%) scaleY(0.08); }
@@ -125,7 +132,7 @@ function nameSeed(name) {
   return h;
 }
 
-const EMOS = ["", "e-surprised", "e-happy", "e-sleepy", "e-wink"];
+const EMOS = ["", "e-happy", "e-surprised", "e-nice", "e-angry", "e-sleepy", "e-wink"];
 let emoIdx = 0; // all blobs share one emotion at a time
 
 function nextEmo() {
