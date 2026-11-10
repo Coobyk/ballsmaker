@@ -156,12 +156,9 @@ pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
         box_blur(&mut alpha, mw, mw, br, &mut tmp);
     }
 
-    // 3. Threshold in supersampled space → bbox/centroid for eyes;
-    //    2× downsample keeps a soft coverage edge.
-    let mut min_x = mw;
-    let mut max_x = 0usize;
-    let mut min_y = mw;
-    let mut max_y = 0usize;
+    // 3. Threshold in supersampled space → mass centroid; the blob is
+    //    then recentred on the canvas during the 2× downsample, which
+    //    keeps a soft coverage edge.
     let (mut sx, mut sy, mut count) = (0u64, 0u64, 0u64);
     for y in 0..mw {
         for x in 0..mw {
@@ -171,34 +168,31 @@ pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
                 sx += x as u64;
                 sy += y as u64;
                 count += 1;
-                min_x = min_x.min(x);
-                max_x = max_x.max(x);
-                min_y = min_y.min(y);
-                max_y = max_y.max(y);
             }
         }
     }
     if count == 0 {
         return Err(PfpError::Other("pfp: empty blob".into()));
     }
+    let dx = mw as i64 / 2 - (sx / count) as i64;
+    let dy = mw as i64 / 2 - (sy / count) as i64;
     let mut cover = vec![0u8; w * w];
     for y in 0..w {
         for x in 0..w {
-            let i = y * 2 * mw + x * 2;
-            let a = (alpha[i] as u16
-                + alpha[i + 1] as u16
-                + alpha[i + mw] as u16
-                + alpha[i + mw + 1] as u16)
-                / 4;
-            cover[y * w + x] = a as u8;
+            // Output (x,y) samples the 2×2 alpha block shifted back by
+            // (dx,dy) so the blob lands centered.
+            let (ax, ay) = (x as i64 * 2 - dx, y as i64 * 2 - dy);
+            let at = |ox: i64, oy: i64| -> u16 {
+                let (xx, yy) = (ax + ox, ay + oy);
+                if xx >= 0 && yy >= 0 && (xx as usize) < mw && (yy as usize) < mw {
+                    alpha[yy as usize * mw + xx as usize] as u16
+                } else {
+                    0
+                }
+            };
+            cover[y * w + x] = ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4) as u8;
         }
     }
-    let (bcx, bcy) = (
-        sx as f32 / count as f32 / 2.0,
-        sy as f32 / count as f32 / 2.0,
-    );
-    let (bw, bh) = ((max_x - min_x) as f32 / 2.0, (max_y - min_y) as f32 / 2.0);
-
     // 4. Composite: white bg (the site's default) or a vivid hue →
     //    pure-black blob, matching the export's fillStyle "#000".
     let mut px = Pixmap::new(size, size)
@@ -224,17 +218,17 @@ pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
         .unwrap_or(dst);
     }
 
-    // 5. Auto eyes — port of placeAutoEyes(): gap ≥ 46 or 30% of blob
-    //    width, size 13% of blob height clamped 12–90, capsule w×1.5w
-    //    centered slightly above the centroid.
-    let gap = (46.0 * k).max(bw * 0.3);
-    let esz = (bh * 0.13).clamp(12.0 * k, 90.0 * k);
+    // 5. Eyes — a fixed-size stadium pair centered on the canvas.
+    //    Same eyes on every render, so faces differ only in blob
+    //    shape around them.
+    let gap = s * 0.085;
+    let esz = s * 0.04;
     let (ew, eh) = (esz, esz * 1.5);
-    let ey = bcy - bh * 0.06;
+    let ey = s * 0.5;
     let mut eye = Paint::default();
     eye.set_color_rgba8(255, 255, 255, 255);
     eye.anti_alias = true;
-    for ex in [bcx - gap / 2.0, bcx + gap / 2.0] {
+    for ex in [s * 0.5 - gap / 2.0, s * 0.5 + gap / 2.0] {
         // Eye capsule — a stadium (rect + two cap discs), matching the
         // site's roundRect. A plain oval reads egg-shaped, not right.
         let half = (eh - ew) / 2.0;
