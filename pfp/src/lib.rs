@@ -157,41 +157,103 @@ pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
         box_blur(&mut alpha, mw, mw, br, &mut tmp);
     }
 
-    // 3. Threshold in supersampled space → mass centroid; the blob is
-    //    then recentred on the canvas during the 2× downsample, which
-    //    keeps a soft coverage edge.
-    let (mut sx, mut sy, mut count) = (0u64, 0u64, 0u64);
+    // 3. Threshold in supersampled space → largest connected
+    //    component's centroid + extent (a stray unfused ball
+    //    shouldn't drag the face off-centre — it just trails the main
+    //    blob). The mask is resampled centred on that centroid at a
+    //    normalized scale so every blob reads the same size at a
+    //    glance; the 2× downsample keeps a soft coverage edge.
     for y in 0..mw {
         for x in 0..mw {
-            let on = alpha[y * mw + x] >= 128;
-            alpha[y * mw + x] = if on { 255 } else { 0 };
-            if on {
-                sx += x as u64;
-                sy += y as u64;
-                count += 1;
-            }
+            alpha[y * mw + x] = if alpha[y * mw + x] >= 128 { 255 } else { 0 };
         }
     }
-    if count == 0 {
+    let mut vis = vec![0u8; mw * mw];
+    let mut stack: Vec<u32> = Vec::new();
+    let (mut bc, mut bsx, mut bsy) = (0u64, 0u64, 0u64);
+    let (mut bx0, mut bx1, mut by0, mut by1) = (0usize, 0usize, 0usize, 0usize);
+    for i in 0..mw * mw {
+        if alpha[i] == 0 || vis[i] != 0 {
+            continue;
+        }
+        let (mut cc, mut csx, mut csy) = (0u64, 0u64, 0u64);
+        let (mut cx0, mut cx1, mut cy0, mut cy1) = (mw, 0usize, mw, 0usize);
+        stack.push(i as u32);
+        vis[i] = 1;
+        while let Some(p) = stack.pop() {
+            let p = p as usize;
+            let (px, py) = (p % mw, p / mw);
+            cc += 1;
+            csx += px as u64;
+            csy += py as u64;
+            cx0 = cx0.min(px);
+            cx1 = cx1.max(px);
+            cy0 = cy0.min(py);
+            cy1 = cy1.max(py);
+            macro_rules! n {
+                ($q:expr) => {
+                    let q = $q;
+                    if alpha[q] != 0 && vis[q] == 0 {
+                        vis[q] = 1;
+                        stack.push(q as u32);
+                    }
+                };
+            }
+            if px > 0 {
+                n!(p - 1);
+            }
+            if px + 1 < mw {
+                n!(p + 1);
+            }
+            if py > 0 {
+                n!(p - mw);
+            }
+            if py + 1 < mw {
+                n!(p + mw);
+            }
+        }
+        if cc > bc {
+            (bc, bsx, bsy) = (cc, csx, csy);
+            (bx0, bx1, by0, by1) = (cx0, cx1, cy0, cy1);
+        }
+    }
+    if bc == 0 {
         return Err(PfpError::Other("pfp: empty blob".into()));
     }
-    let dx = mw as i64 / 2 - (sx / count) as i64;
-    let dy = mw as i64 / 2 - (sy / count) as i64;
+    let (ccx, ccy) = (bsx as f32 / bc as f32, bsy as f32 / bc as f32);
+    let extent = ((bx1 - bx0).max(by1 - by0) as f32).max(1.0);
+    let scale = (mw as f32 * 0.6 / extent).clamp(0.4, 2.5);
+    let mut mask = vec![0u8; mw * mw];
+    for y in 0..mw {
+        for x in 0..mw {
+            // Resample around the centroid — the offset from canvas
+            // centre shrinks by `scale`, blowing small blobs up and
+            // shrinking big ones down to ~60% of the canvas.
+            let ax = ccx + (x as f32 - mw as f32 / 2.0) / scale;
+            let ay = ccy + (y as f32 - mw as f32 / 2.0) / scale;
+            let (x0, y0) = (ax.floor() as i64, ay.floor() as i64);
+            let (fx, fy) = (ax - x0 as f32, ay - y0 as f32);
+            let g = |gx: i64, gy: i64| -> f32 {
+                if gx >= 0 && gy >= 0 && (gx as usize) < mw && (gy as usize) < mw {
+                    alpha[gy as usize * mw + gx as usize] as f32
+                } else {
+                    0.0
+                }
+            };
+            let v = (g(x0, y0) * (1.0 - fx) + g(x0 + 1, y0) * fx) * (1.0 - fy)
+                + (g(x0, y0 + 1) * (1.0 - fx) + g(x0 + 1, y0 + 1) * fx) * fy;
+            mask[y * mw + x] = if v >= 128.0 { 255 } else { 0 };
+        }
+    }
     let mut cover = vec![0u8; w * w];
     for y in 0..w {
         for x in 0..w {
-            // Output (x,y) samples the 2×2 alpha block shifted back by
-            // (dx,dy) so the blob lands centered.
-            let (ax, ay) = (x as i64 * 2 - dx, y as i64 * 2 - dy);
-            let at = |ox: i64, oy: i64| -> u16 {
-                let (xx, yy) = (ax + ox, ay + oy);
-                if xx >= 0 && yy >= 0 && (xx as usize) < mw && (yy as usize) < mw {
-                    alpha[yy as usize * mw + xx as usize] as u16
-                } else {
-                    0
-                }
-            };
-            cover[y * w + x] = ((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4) as u8;
+            let i = y * 2 * mw + x * 2;
+            cover[y * w + x] = ((mask[i] as u16
+                + mask[i + 1] as u16
+                + mask[i + mw] as u16
+                + mask[i + mw + 1] as u16)
+                / 4) as u8;
         }
     }
     // 4. Composite: white bg (the site's default) or a vivid hue →
