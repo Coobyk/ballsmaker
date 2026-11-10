@@ -125,58 +125,62 @@ pub fn render_opts(
         .find_map(|_| attempt(&mut rng, s, k, w, small))
         .unwrap_or_else(|| centered_disc(w));
 
-    // 4. Composite: white bg (the site's default) or a vivid hue →
-    //    pure-black blob, matching the export's fillStyle "#000".
+    // 4. Composite: off-white #f9f9f9 bg or a vivid hue → Grok's
+    //    near-black #0a0a0a blob (lerped, not multiplied to #000).
     let mut px = Pixmap::new(size, size)
         .ok_or_else(|| PfpError::Other("pfp: pixmap alloc failed".into()))?;
     let (br_, bg_, bb_) = match hue {
         Some(h) => hsl(h, 0.62, 0.5),
-        None => (255, 255, 255),
+        None => (249, 249, 249),
     };
     px.fill(Color::from_rgba8(br_, bg_, bb_, 255));
+    const BODY: (u16, u16, u16) = (10, 10, 10); // #0a0a0a
     for (i, cov) in cover.iter().enumerate() {
         let c = *cov as u16;
         if c == 0 {
             continue;
         }
-        // black blob over bg at coverage c → bg * (1 - c/255)
+        // lerp bg → body at coverage c
         let dst = px.pixels()[i];
         px.pixels_mut()[i] = PremultipliedColorU8::from_rgba(
-            (dst.red() as u16 * (255 - c) / 255) as u8,
-            (dst.green() as u16 * (255 - c) / 255) as u8,
-            (dst.blue() as u16 * (255 - c) / 255) as u8,
+            ((dst.red() as u16 * (255 - c) + BODY.0 * c) / 255) as u8,
+            ((dst.green() as u16 * (255 - c) + BODY.1 * c) / 255) as u8,
+            ((dst.blue() as u16 * (255 - c) + BODY.2 * c) / 255) as u8,
             dst.alpha(),
         )
         .unwrap_or(dst);
     }
 
-    // 5. Eyes — a fixed-size stadium pair centered on the canvas.
-    //    Same eyes on every render, so faces differ only in blob
-    //    shape around them.
+    // 5. Eyes — Grok Bot spec: two capsule cut-outs leaning `\`
+    //    ~24° off vertical (tops to the upper-left, parallel), sat
+    //    above the midline with an up-right gaze; the right eye is
+    //    narrower (~0.72×) like it's on a sphere's edge. Cut-outs,
+    //    so they're painted in the bg colour, not white.
     let gap = s * 0.085;
     let esz = s * 0.04;
-    let (ew, eh) = (esz, esz * 1.5);
-    let ey = s * 0.5;
+    let eh = esz * 2.4;
+    let ey = s * 0.46;
+    let ecx = s * 0.51;
     let mut eye = Paint::default();
-    eye.set_color_rgba8(255, 255, 255, 255);
+    eye.set_color_rgba8(br_, bg_, bb_, 255);
     eye.anti_alias = true;
-    for ex in [s * 0.5 - gap / 2.0, s * 0.5 + gap / 2.0] {
-        // Eye capsule — a stadium (rect + two cap discs), matching the
-        // site's roundRect. A plain oval reads egg-shaped, not right.
+    for (ex, wm) in [(ecx - gap / 2.0, 1.0f32), (ecx + gap / 2.0, 0.72)] {
+        let ew = esz * wm;
         let half = (eh - ew) / 2.0;
-        if let Some(rect) = Rect::from_xywh(ex - ew / 2.0, ey - half, ew, half * 2.0) {
-            let mut pb = PathBuilder::new();
+        // stadium in local space (rect + two cap discs), rotated
+        // -24° about the eye centre for the `\` lean
+        let mut pb = PathBuilder::new();
+        if let Some(rect) = Rect::from_xywh(-ew / 2.0, -half, ew, half * 2.0) {
             pb.push_rect(rect);
-            if let Some(p) = pb.finish() {
-                px.fill_path(&p, &eye, FillRule::Winding, Transform::identity(), None);
-            }
         }
-        for cy in [ey - half, ey + half] {
-            let mut pb = PathBuilder::new();
-            pb.push_circle(ex, cy, ew / 2.0);
-            if let Some(p) = pb.finish() {
-                px.fill_path(&p, &eye, FillRule::Winding, Transform::identity(), None);
-            }
+        pb.push_circle(0.0, -half, ew / 2.0);
+        pb.push_circle(0.0, half, ew / 2.0);
+        if let Some(p) = pb
+            .finish()
+            .and_then(|p| p.transform(Transform::from_rotate(-24.0)))
+            .and_then(|p| p.transform(Transform::from_translate(ex, ey)))
+        {
+            px.fill_path(&p, &eye, FillRule::Winding, Transform::identity(), None);
         }
     }
 
@@ -371,23 +375,30 @@ fn child_ball(rng: &mut Rng, px: f32, py: f32, pr: f32, lo: f64, hi: f64) -> (f3
     (px + a.cos() * d, py + a.sin() * d, r)
 }
 
-/// Do the fixed stadium eyes land fully on the blob? Checked in 2×
-/// mask space, where they sit at mw/2 ± 0.0425·mw on the midline.
+/// Do the tilted stadium eyes land fully on the blob? Checked in 2×
+/// mask space by mapping each pixel back into the eye's local frame
+/// (inverse of the −24° rotation used to draw them).
 fn eyes_covered(mask: &[u8], mw: usize) -> bool {
-    let mid = mw as f32 * 0.5;
-    let (hw, hh) = (0.02 * mw as f32, 0.03 * mw as f32); // half w,h
-    let ch = hh - hw; // stadium cap-centre offset
-    for ecx in [mid - 0.0425 * mw as f32, mid + 0.0425 * mw as f32] {
-        let x0 = (ecx - hw).floor().max(0.0) as usize;
-        let x1 = ((ecx + hw).ceil() as usize).min(mw);
-        let y0 = (mid - hh).floor().max(0.0) as usize;
-        let y1 = ((mid + hh).ceil() as usize).min(mw);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let (dx, dy) = ((x as f32 - ecx).abs(), (y as f32 - mid).abs());
-                let inside = dx <= hw
-                    && (dy <= ch || dx * dx + (dy - ch) * (dy - ch) <= hw * hw);
-                if inside && mask[y * mw + x] != 255 {
+    let mwf = mw as f32;
+    let (ecx, ey) = (0.51 * mwf, 0.46 * mwf);
+    let gap = 0.0425 * mwf;
+    let hh = 0.048 * mwf; // esz·2.4/2 in mask units
+    let (cos, sin) = (24f32.to_radians().cos(), 24f32.to_radians().sin());
+    for (ecx, hw) in [(ecx - gap, 0.02 * mwf), (ecx + gap, 0.0144 * mwf)] {
+        let ch = hh - hw;
+        let r = (hh + 1.0) as i64;
+        let (cx, cy) = (ecx as i64, ey as i64);
+        for y in (cy - r).max(0)..(cy + r).min(mw as i64) {
+            for x in (cx - r).max(0)..(cx + r).min(mw as i64) {
+                // world → local: rotate by +24° about the eye centre
+                let (dx, dy) = (x as f32 - ecx, y as f32 - ey);
+                let (ax, ay) = (
+                    (dx * cos - dy * sin).abs(),
+                    (dx * sin + dy * cos).abs(),
+                );
+                let inside = ax <= hw
+                    && (ay <= ch || ax * ax + (ay - ch) * (ay - ch) <= hw * hw);
+                if inside && mask[y as usize * mw + x as usize] != 255 {
                     return false;
                 }
             }
