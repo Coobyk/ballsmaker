@@ -48,15 +48,13 @@
   .frame { position: relative; width: 100%; aspect-ratio: 1; }
   .eyes { position: absolute; inset: 0; pointer-events: none; transition: transform .16s ease-out; }
   .eye {
-    position: absolute; top: 50%; width: 6.5%; height: 10%;
+    position: absolute; top: 50%;
     background: #f9f9f9; border-radius: 999px;
     transform: translate(-50%, -50%);
     transition: width .35s ease, height .35s ease, border-radius .35s ease, rotate .35s ease,
       translate .15s ease-out, scale .15s ease-out;
     animation: blink 5.5s infinite;
   }
-  .eye.l { left: 45%; }
-  .eye.r { left: 55%; }
   .eyes.e-surprised .eye { width: 7.5%; height: 7.5%; border-radius: 50%; }
   .eyes.e-happy .eye { height: 4.5%; }
   .eyes.e-sleepy .eye { height: 2.4%; }
@@ -157,12 +155,17 @@ function render(seed) {
   const len = wasm.pfp_len();
   const bytes = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
+  const svg = new TextDecoder().decode(bytes);
+  const g = k => +(svg.match(`data-${k}='([\\d.]+)'`) || [])[1] || 0;
+  const ex = g("ex"), ey = g("ey"), ew = g("ew"), eh = g("eh"), gap = g("gap");
   const ec = hue < 0 ? "#f9f9f9" : `hsl(${hue}, 62%, 50%)`;
   const emo = EMOS[emoIdx];
+  // eyes adapt to the blob: geometry comes from the SVG's data attrs
+  const eye = s => `left:${(ex + s * gap / 2) / 5.12}%;top:${ey / 5.12}%;width:${ew / 5.12}%;height:${eh / 5.12}%`;
   const cell = document.createElement("div");
   cell.className = "cell";
   cell.innerHTML = `<div class="frame"><img src="${url}" alt="seed ${seed}" />
-    <div class="eyes ${emo}"><i class="eye l" style="background:${ec}"></i><i class="eye r" style="background:${ec}"></i></div></div>
+    <div class="eyes ${emo}"><i class="eye l" style="background:${ec};${eye(-1)}"></i><i class="eye r" style="background:${ec};${eye(1)}"></i></div></div>
     <div class="seed">seed ${seed}</div>
     <button><svg class="ic"><use href="#i-download"/></svg> download</button>`;
   const dl = -Math.random() * 6;
@@ -191,12 +194,12 @@ document.addEventListener("mousemove", e => {
     const dy = e.clientY - (f.top + f.height / 2);
     const d = Math.hypot(dx, dy) || 1;
     const nx = dx / d, ny = dy / d;
-    const t = Math.min(d / 300, 1) * f.width * 0.055;
+    const t = Math.min(d / 300, 1) * f.width * 0.04;
     [...eyes.children].forEach((el, i) => {
       const s = i === 0 ? -1 : 1; // l/r side sign
-      const m = 1 - s * nx * 0.35; // leading eye lags, trailing leads
+      const m = 1 - s * nx * 0.2; // leading eye lags, trailing leads
       el.style.translate = `${nx * t * m}px ${ny * t * m}px`;
-      el.style.scale = `${(1 - s * nx * 0.22).toFixed(3)} ${(1 - Math.abs(ny) * 0.12).toFixed(3)}`;
+      el.style.scale = `${(1 - s * nx * 0.1).toFixed(3)} 1`;
     });
   });
 });
