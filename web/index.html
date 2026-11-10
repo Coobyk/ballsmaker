@@ -74,6 +74,7 @@
     <button id="byname">seed from name</button>
     <label>seed <input id="seed" type="number" value="42" /></label>
     <label>hue <input id="hue" type="range" min="-1" max="360" value="-1" /> <span id="huev">auto-white</span></label>
+    <label><input id="smalls" type="checkbox" checked /> small balls</label>
     <button id="roll"><svg class="ic"><use href="#i-dice"/></svg> reroll</button>
     <button id="add" class="primary"><svg class="ic"><use href="#i-plus"/></svg> add</button>
     <span id="status"></span>
@@ -109,7 +110,8 @@ function nameSeed(name) {
 
 function render(seed) {
   const hue = parseFloat(document.getElementById("hue").value);
-  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue);
+  const small = document.getElementById("smalls").checked ? 1 : 0;
+  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, small);
   const len = wasm.pfp_len();
   const bytes = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));

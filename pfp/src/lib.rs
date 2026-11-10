@@ -98,14 +98,19 @@ fn box_blur(a: &mut [u8], w: usize, h: usize, r: usize, tmp: &mut [u8]) {
 }
 
 /// Render a BallsMaker blob at `size`×`size`, return PNG bytes.
-/// Faithful to ballsmaker.pages.dev: black goo blob, white stadium
-/// eyes, white bg. `hue` swaps in a vivid background.
+/// Black goo blob, white stadium eyes, white bg.
 pub fn render(seed: u64, size: u32) -> Result<Vec<u8>> {
-    render_opts(seed, size, None)
+    render_opts(seed, size, None, true)
 }
 
-/// [`render`] with a knob: `hue` = bg hue in degrees (None → white).
-pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
+/// [`render`] with knobs: `hue` = bg hue in degrees (None → white),
+/// `small` = the optional small-ball layer of the scatter.
+pub fn render_opts(
+    seed: u64,
+    size: u32,
+    hue: Option<f64>,
+    small: bool,
+) -> Result<Vec<u8>> {
     let mut rng = Rng(seed.max(1));
     let s = size as f32;
     let k = s / 900.0; // the original canvas is 900×900
@@ -117,7 +122,7 @@ pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
     // attempts, so a seed always lands on the same accepted scatter.
     // The disc fallback is unreachable in practice.
     let cover = (0..32)
-        .find_map(|_| attempt(&mut rng, s, k, w))
+        .find_map(|_| attempt(&mut rng, s, k, w, small))
         .unwrap_or_else(|| centered_disc(w));
 
     // 4. Composite: white bg (the site's default) or a vivid hue →
@@ -182,24 +187,35 @@ pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
 /// One scatter+render attempt. Returns the coverage mask only when
 /// the goo fuses into a single connected blob that fully covers both
 /// fixed eyes — the two invariants of a valid BallsMaker face.
-fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize) -> Option<Vec<u8>> {
+fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u8>> {
     let mw = w * 2;
 
-    // 1. Ball scatter — port of the site's randomBlob(): center ±120,
-    //    4–7 balls at random angle/distance ≤170 (y squashed 0.75),
-    //    radius 50–140.
-    let cx = s * 0.5 + (rng.f() as f32 - 0.5) * 120.0 * k;
-    let cy = s * 0.5 + (rng.f() as f32 - 0.5) * 120.0 * k;
-    let n = 4 + rng.u(4);
-    let mut balls = Vec::with_capacity(n as usize);
-    for _ in 0..n {
-        let a = rng.range(0.0, std::f64::consts::TAU) as f32;
-        let d = rng.range(0.0, 170.0) as f32 * k;
-        balls.push((
-            cx + a.cos() * d,
-            cy + a.sin() * d * 0.75,
-            rng.range(50.0, 140.0) as f32 * k,
-        ));
+    // 1. Ball scatter — one big ball near the centre, then 0–3
+    //    medium balls hugging it, then (optionally) 0–3 small balls
+    //    hugging a small ball or the big one. Every child centres
+    //    inside its parent but pokes out past the rim, so all balls
+    //    touch and the goo can't form islands.
+    let (bx, by) = (
+        s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
+        s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
+    );
+    let big_r = rng.range(120.0, 170.0) as f32 * k;
+    let mut balls = vec![(bx, by, big_r)];
+    let n_med = rng.u(4) as usize;
+    for _ in 0..n_med {
+        balls.push(child_ball(rng, bx, by, big_r, 60.0, 100.0));
+    }
+    if small {
+        for _ in 0..rng.u(4) {
+            // centre inside a small ball when one exists, else the
+            // big one — same hugging rule as the mediums
+            let (px, py, pr) = if balls.len() > 1 + n_med {
+                balls[1 + n_med + rng.u((balls.len() - 1 - n_med) as u64) as usize]
+            } else {
+                balls[0]
+            };
+            balls.push(child_ball(rng, px, py, pr, 30.0, 55.0));
+        }
     }
 
     // 2. Alpha mask at 2× — white circles → 3× box blur ≈ Gaussian
@@ -334,6 +350,16 @@ fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize) -> Option<Vec<u8>> {
         }
     }
     Some(cover)
+}
+
+/// Child ball hugging a parent: centre inside the parent (d < pr),
+/// rim sticking out (d + r > pr) → d ∈ (pr − r, pr).
+fn child_ball(rng: &mut Rng, px: f32, py: f32, pr: f32, lo: f64, hi: f64) -> (f32, f32, f32) {
+    let r = rng.range(lo, hi) as f32;
+    let a = rng.range(0.0, std::f64::consts::TAU) as f32;
+    let d_min = (pr - r).max(0.0);
+    let d = d_min + rng.f() as f32 * (pr - d_min);
+    (px + a.cos() * d, py + a.sin() * d, r)
 }
 
 /// Do the fixed stadium eyes land fully on the blob? Checked in 2×
