@@ -131,9 +131,11 @@ function render(seed) {
 }
 
 document.getElementById("roll").onclick = () => {
-  const s = BigInt(Math.floor(Math.random() * 2 ** 53));
-  document.getElementById("seed").value = s;
-  render(s);
+  for (let i = 0; i < 10; i++) {
+    const s = BigInt(Math.floor(Math.random() * 2 ** 53));
+    document.getElementById("seed").value = s;
+    render(s);
+  }
 };
 document.getElementById("add").onclick = () => {
   render(BigInt(document.getElementById("seed").value || "42"));

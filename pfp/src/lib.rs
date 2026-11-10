@@ -190,11 +190,12 @@ pub fn render_opts(
 fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u8>> {
     let mw = w * 2;
 
-    // 1. Ball scatter — one big ball near the centre, then 0–3
-    //    medium balls hugging it, then (optionally) 0–3 small balls
-    //    hugging a small ball or the big one. Every child centres
-    //    inside its parent but pokes out past the rim, so all balls
-    //    touch and the goo can't form islands.
+    // 1. Ball scatter — exactly one big ball near the centre, then
+    //    0–3 medium balls hugging it, then (optionally, and only on
+    //    top of ≥2 mediums) 2–3 small balls hugging a small ball or
+    //    the big one. Every child centres inside its parent but
+    //    pokes out past the rim, so all balls touch and the goo
+    //    can't form islands.
     let (bx, by) = (
         s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
         s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
@@ -205,8 +206,9 @@ fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u
     for _ in 0..n_med {
         balls.push(child_ball(rng, bx, by, big_r, 60.0, 100.0));
     }
-    if small {
-        for _ in 0..rng.u(4) {
+    if small && n_med >= 2 {
+        // twos or threes — never a lonely one
+        for _ in 0..2 + rng.u(2) {
             // centre inside a small ball when one exists, else the
             // big one — same hugging rule as the mediums
             let (px, py, pr) = if balls.len() > 1 + n_med {
