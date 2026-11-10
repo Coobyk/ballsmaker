@@ -191,18 +191,19 @@ fn attempt(rng: &mut Rng, s: f32, k: f32, w: usize, small: bool) -> Option<Vec<u
     let mw = w * 2;
 
     // 1. Ball scatter — exactly one big ball near the centre, then
-    //    0–3 medium balls hugging it, then (optionally, and only on
-    //    top of ≥2 mediums) 2–3 small balls hugging a small ball or
-    //    the big one. Every child centres inside its parent but
-    //    pokes out past the rim, so all balls touch and the goo
-    //    can't form islands.
+    //    1–3 medium balls hugging it (never zero — a lone disc is a
+    //    boring perfect circle), then (optionally, and only on top
+    //    of ≥2 mediums) 2–3 small balls hugging a small ball or the
+    //    big one. Every child centres inside its parent but pokes
+    //    out past the rim, so all balls touch and the goo can't
+    //    form islands.
     let (bx, by) = (
         s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
         s * 0.5 + (rng.f() as f32 - 0.5) * 70.0 * k,
     );
-    let big_r = rng.range(120.0, 170.0) as f32 * k;
+    let big_r = rng.range(100.0, 150.0) as f32 * k;
     let mut balls = vec![(bx, by, big_r)];
-    let n_med = rng.u(4) as usize;
+    let n_med = (1 + rng.u(3)) as usize;
     for _ in 0..n_med {
         balls.push(child_ball(rng, bx, by, big_r, 60.0, 100.0));
     }
