@@ -127,9 +127,10 @@ pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
         ));
     }
 
-    // 2. Alpha mask at 2× — white circles → 3× box blur ≈ the
-    //    feGaussianBlur (blur 28 → σ14 at 900px) → feColorMatrix hard
-    //    threshold at 0.5 → downsample 2× for smooth goo edges.
+    // 2. Alpha mask at 2× — white circles → 3× box blur ≈ Gaussian
+    //    (radius 42 at 900px — 1.5× the site's blur 28, for extra
+    //    goo fusion) → hard threshold at 0.5 → downsample 2× for
+    //    smooth goo edges.
     let w = size as usize;
     let mw = w * 2;
     let mut alpha = vec![0u8; mw * mw];
@@ -151,7 +152,7 @@ pub fn render_opts(seed: u64, size: u32, hue: Option<f64>) -> Result<Vec<u8>> {
         }
     }
     let mut tmp = vec![0u8; mw * mw];
-    let br = (28.0 * k).max(4.0) as usize;
+    let br = (42.0 * k).max(4.0) as usize;
     for _ in 0..3 {
         box_blur(&mut alpha, mw, mw, br, &mut tmp);
     }
