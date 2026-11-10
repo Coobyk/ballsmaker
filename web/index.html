@@ -45,6 +45,24 @@
     padding: 10px; text-align: center;
   }
   .cell img { width: 100%; border-radius: 8px; display: block; }
+  .frame { position: relative; width: 100%; aspect-ratio: 1; }
+  .eyes { position: absolute; inset: 0; pointer-events: none; transition: transform .16s ease-out; }
+  .eye {
+    position: absolute; top: 50%; width: 4%; height: 6%;
+    background: #f9f9f9; border-radius: 999px;
+    transform: translate(-50%, -50%);
+    animation: blink 5.5s infinite;
+  }
+  .eye.l { left: 45.75%; }
+  .eye.r { left: 54.25%; }
+  @keyframes blink {
+    0%, 93%, 100% { transform: translate(-50%,-50%) scaleY(1); }
+    95.5% { transform: translate(-50%,-50%) scaleY(0.08); }
+  }
+  .eyes.e-surprised .eye { width: 4.8%; height: 4.8%; border-radius: 50%; }
+  .eyes.e-happy .eye { height: 2.8%; }
+  .eyes.e-sleepy .eye { height: 1.8%; }
+  .eyes.e-wink .eye.r { height: 1.6%; }
   .cell .seed { font-size: 11px; color: #8b8b93; margin: 6px 0; word-break: break-all; }
   .cell button { font-size: 11px; padding: 4px 10px; }
   #status { color: #8b8b93; font-size: 13px; }
@@ -108,27 +126,51 @@ function nameSeed(name) {
   return h;
 }
 
+const EMOS = ["", "e-surprised", "e-happy", "e-sleepy", "e-wink"];
+
 function render(seed) {
   const hue = parseFloat(document.getElementById("hue").value);
   const small = document.getElementById("smalls").checked ? 1 : 0;
-  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, small);
+  // eyes=0 → body only; the eyes are DOM so they can track the cursor
+  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, small, 0);
   const len = wasm.pfp_len();
   const bytes = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+  const ec = hue < 0 ? "#f9f9f9" : `hsl(${hue}, 62%, 50%)`;
+  const emo = EMOS[Math.floor(Math.random() * EMOS.length)];
   const cell = document.createElement("div");
   cell.className = "cell";
-  cell.innerHTML = `<img src="${url}" alt="seed ${seed}" />
+  cell.innerHTML = `<div class="frame"><img src="${url}" alt="seed ${seed}" />
+    <div class="eyes ${emo}"><i class="eye l" style="background:${ec}"></i><i class="eye r" style="background:${ec}"></i></div></div>
     <div class="seed">seed ${seed}</div>
     <button><svg class="ic"><use href="#i-download"/></svg> download</button>`;
+  const dl = -Math.random() * 6;
+  cell.querySelectorAll(".eye").forEach(e => e.style.animationDelay = dl + "s");
   cell.querySelector("button").onclick = () => {
+    // bake the eyes back in for the download
+    const p2 = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, small, 1);
+    const b = new Uint8Array(wasm.memory.buffer, p2, wasm.pfp_len()).slice();
     const a = document.createElement("a");
-    a.href = url; a.download = `ballsmaker-${seed}.png`;
+    a.href = URL.createObjectURL(new Blob([b], { type: "image/png" }));
+    a.download = `ballsmaker-${seed}.png`;
     document.body.appendChild(a);
     a.click();
     a.remove();
   };
   grid.prepend(cell);
 }
+
+// eyes follow the cursor — translate the pair toward it, capped
+document.addEventListener("mousemove", e => {
+  document.querySelectorAll(".eyes").forEach(eyes => {
+    const f = eyes.parentElement.getBoundingClientRect();
+    const dx = e.clientX - (f.left + f.width / 2);
+    const dy = e.clientY - (f.top + f.height / 2);
+    const d = Math.hypot(dx, dy) || 1;
+    const t = Math.min(d / 300, 1) * f.width * 0.05;
+    eyes.style.transform = `translate(${dx / d * t}px, ${dy / d * t}px)`;
+  });
+});
 
 document.getElementById("roll").onclick = () => {
   for (let i = 0; i < 10; i++) {

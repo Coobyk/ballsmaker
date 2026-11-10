@@ -8,16 +8,17 @@ thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Render an avatar. `hue < 0` = the site's white bg, `small != 0`
-/// = the small-ball scatter layer. Returns a pointer into wasm
+/// Render an avatar. `hue < 0` = white bg, `small != 0` = small layer,
+/// `eyes != 0` = draw eyes. Returns a pointer into wasm
 /// memory.
 #[no_mangle]
-pub extern "C" fn pfp_render(seed: u64, size: u32, hue: f64, small: u32) -> *mut u8 {
+pub extern "C" fn pfp_render(seed: u64, size: u32, hue: f64, small: u32, eyes: u32) -> *mut u8 {
     let png = verity_pfp::render_opts(
         seed,
         size.max(8).min(1024),
         if hue < 0.0 { None } else { Some(hue) },
         small != 0,
+        eyes != 0,
     )
     .unwrap_or_default();
     OUT.with(|o| {

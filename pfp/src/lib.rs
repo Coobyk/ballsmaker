@@ -100,16 +100,18 @@ fn box_blur(a: &mut [u8], w: usize, h: usize, r: usize, tmp: &mut [u8]) {
 /// Render a BallsMaker blob at `size`×`size`, return PNG bytes.
 /// Black goo blob, white stadium eyes, white bg.
 pub fn render(seed: u64, size: u32) -> Result<Vec<u8>> {
-    render_opts(seed, size, None, true)
+    render_opts(seed, size, None, true, true)
 }
 
-/// [`render`] with knobs: `hue` = bg hue in degrees (None → white),
-/// `small` = the optional small-ball layer of the scatter.
+/// [`render`] with knobs: `hue` = bg hue in degrees (None →
+/// off-white), `small` = the optional small-ball layer, `eyes` =
+/// draw the eye pair (false → body only, for live compositing).
 pub fn render_opts(
     seed: u64,
     size: u32,
     hue: Option<f64>,
     small: bool,
+    eyes: bool,
 ) -> Result<Vec<u8>> {
     let mut rng = Rng(seed.max(1));
     let s = size as f32;
@@ -151,30 +153,27 @@ pub fn render_opts(
         .unwrap_or(dst);
     }
 
-    // 5. Eyes — two capsule cut-outs, straight (no lean), sat above
-    //    the midline with an up-right gaze; the right eye is
-    //    narrower (~0.72×) like it's on a sphere's edge. Cut-outs,
-    //    so they're painted in the bg colour, not white.
-    let gap = s * 0.085;
-    let esz = s * 0.04;
-    let eh = esz * 2.4;
-    let ey = s * 0.46;
-    let ecx = s * 0.51;
-    let mut eye = Paint::default();
-    eye.set_color_rgba8(br_, bg_, bb_, 255);
-    eye.anti_alias = true;
-    for (ex, wm) in [(ecx - gap / 2.0, 1.0f32), (ecx + gap / 2.0, 0.72)] {
-        let ew = esz * wm;
-        let half = (eh - ew) / 2.0;
-        // stadium (rect + two cap discs) centred on the eye
-        let mut pb = PathBuilder::new();
-        if let Some(rect) = Rect::from_xywh(ex - ew / 2.0, ey - half, ew, half * 2.0) {
-            pb.push_rect(rect);
-        }
-        pb.push_circle(ex, ey - half, ew / 2.0);
-        pb.push_circle(ex, ey + half, ew / 2.0);
-        if let Some(p) = pb.finish() {
-            px.fill_path(&p, &eye, FillRule::Winding, Transform::identity(), None);
+    if eyes {
+        // 5. Eyes — regular stadium capsules, centred pair. Cut-outs,
+        //    painted in the bg colour so the background shows through.
+        let gap = s * 0.085;
+        let esz = s * 0.04;
+        let (ew, eh) = (esz, esz * 1.5);
+        let ey = s * 0.5;
+        let mut eye = Paint::default();
+        eye.set_color_rgba8(br_, bg_, bb_, 255);
+        eye.anti_alias = true;
+        for ex in [s * 0.5 - gap / 2.0, s * 0.5 + gap / 2.0] {
+            let half = (eh - ew) / 2.0;
+            let mut pb = PathBuilder::new();
+            if let Some(rect) = Rect::from_xywh(ex - ew / 2.0, ey - half, ew, half * 2.0) {
+                pb.push_rect(rect);
+            }
+            pb.push_circle(ex, ey - half, ew / 2.0);
+            pb.push_circle(ex, ey + half, ew / 2.0);
+            if let Some(p) = pb.finish() {
+                px.fill_path(&p, &eye, FillRule::Winding, Transform::identity(), None);
+            }
         }
     }
 
@@ -372,17 +371,15 @@ fn child_ball(rng: &mut Rng, px: f32, py: f32, pr: f32, lo: f64, hi: f64) -> (f3
 /// Do the stadium eyes land fully on the blob? Checked in 2× mask
 /// space at the same positions/sizes they're drawn.
 fn eyes_covered(mask: &[u8], mw: usize) -> bool {
-    let mwf = mw as f32;
-    let (ecx, ey) = (0.51 * mwf, 0.46 * mwf);
-    let gap = 0.0425 * mwf;
-    let hh = 0.048 * mwf; // esz·2.4/2 in mask units
-    for (ecx, hw) in [(ecx - gap, 0.02 * mwf), (ecx + gap, 0.0144 * mwf)] {
-        let ch = hh - hw;
+    let mid = mw as f32 * 0.5;
+    let (hw, hh) = (0.02 * mw as f32, 0.03 * mw as f32); // half w,h
+    let ch = hh - hw; // stadium cap-centre offset
+    for ecx in [mid - 0.0425 * mid * 2.0, mid + 0.0425 * mid * 2.0] {
         let r = (hh + 1.0) as i64;
-        let (cx, cy) = (ecx as i64, ey as i64);
+        let (cx, cy) = (ecx as i64, mid as i64);
         for y in (cy - r).max(0)..(cy + r).min(mw as i64) {
             for x in (cx - r).max(0)..(cx + r).min(mw as i64) {
-                let (ax, ay) = ((x as f32 - ecx).abs(), (y as f32 - ey).abs());
+                let (ax, ay) = ((x as f32 - ecx).abs(), (y as f32 - mid).abs());
                 let inside = ax <= hw
                     && (ay <= ch || ax * ax + (ay - ch) * (ay - ch) <= hw * hw);
                 if inside && mask[y as usize * mw + x as usize] != 255 {
