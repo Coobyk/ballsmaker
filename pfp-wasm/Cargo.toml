@@ -1,0 +1,11 @@
+[package]
+name = "verity-pfp-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+verity-pfp = { path = "../pfp" }
