@@ -151,9 +151,8 @@ pub fn render_opts(
         .unwrap_or(dst);
     }
 
-    // 5. Eyes — Grok Bot spec: two capsule cut-outs leaning `\`
-    //    ~24° off vertical (tops to the upper-left, parallel), sat
-    //    above the midline with an up-right gaze; the right eye is
+    // 5. Eyes — two capsule cut-outs, straight (no lean), sat above
+    //    the midline with an up-right gaze; the right eye is
     //    narrower (~0.72×) like it's on a sphere's edge. Cut-outs,
     //    so they're painted in the bg colour, not white.
     let gap = s * 0.085;
@@ -167,19 +166,14 @@ pub fn render_opts(
     for (ex, wm) in [(ecx - gap / 2.0, 1.0f32), (ecx + gap / 2.0, 0.72)] {
         let ew = esz * wm;
         let half = (eh - ew) / 2.0;
-        // stadium in local space (rect + two cap discs), rotated
-        // -24° about the eye centre for the `\` lean
+        // stadium (rect + two cap discs) centred on the eye
         let mut pb = PathBuilder::new();
-        if let Some(rect) = Rect::from_xywh(-ew / 2.0, -half, ew, half * 2.0) {
+        if let Some(rect) = Rect::from_xywh(ex - ew / 2.0, ey - half, ew, half * 2.0) {
             pb.push_rect(rect);
         }
-        pb.push_circle(0.0, -half, ew / 2.0);
-        pb.push_circle(0.0, half, ew / 2.0);
-        if let Some(p) = pb
-            .finish()
-            .and_then(|p| p.transform(Transform::from_rotate(-24.0)))
-            .and_then(|p| p.transform(Transform::from_translate(ex, ey)))
-        {
+        pb.push_circle(ex, ey - half, ew / 2.0);
+        pb.push_circle(ex, ey + half, ew / 2.0);
+        if let Some(p) = pb.finish() {
             px.fill_path(&p, &eye, FillRule::Winding, Transform::identity(), None);
         }
     }
@@ -375,27 +369,20 @@ fn child_ball(rng: &mut Rng, px: f32, py: f32, pr: f32, lo: f64, hi: f64) -> (f3
     (px + a.cos() * d, py + a.sin() * d, r)
 }
 
-/// Do the tilted stadium eyes land fully on the blob? Checked in 2×
-/// mask space by mapping each pixel back into the eye's local frame
-/// (inverse of the −24° rotation used to draw them).
+/// Do the stadium eyes land fully on the blob? Checked in 2× mask
+/// space at the same positions/sizes they're drawn.
 fn eyes_covered(mask: &[u8], mw: usize) -> bool {
     let mwf = mw as f32;
     let (ecx, ey) = (0.51 * mwf, 0.46 * mwf);
     let gap = 0.0425 * mwf;
     let hh = 0.048 * mwf; // esz·2.4/2 in mask units
-    let (cos, sin) = (24f32.to_radians().cos(), 24f32.to_radians().sin());
     for (ecx, hw) in [(ecx - gap, 0.02 * mwf), (ecx + gap, 0.0144 * mwf)] {
         let ch = hh - hw;
         let r = (hh + 1.0) as i64;
         let (cx, cy) = (ecx as i64, ey as i64);
         for y in (cy - r).max(0)..(cy + r).min(mw as i64) {
             for x in (cx - r).max(0)..(cx + r).min(mw as i64) {
-                // world → local: rotate by +24° about the eye centre
-                let (dx, dy) = (x as f32 - ecx, y as f32 - ey);
-                let (ax, ay) = (
-                    (dx * cos - dy * sin).abs(),
-                    (dx * sin + dy * cos).abs(),
-                );
+                let (ax, ay) = ((x as f32 - ecx).abs(), (y as f32 - ey).abs());
                 let inside = ax <= hw
                     && (ay <= ch || ax * ax + (ay - ch) * (ay - ch) <= hw * hw);
                 if inside && mask[y as usize * mw + x as usize] != 255 {
