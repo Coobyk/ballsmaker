@@ -136,9 +136,9 @@ pub fn render_opts(
         None => BODY.into(),
     };
 
-    // seeded extent ~52–70% of the canvas, and a small tilt so even
+    // fixed extent ~62% of the canvas, and a small tilt so even
     // symmetric shapes feel less rigid
-    let r = s * rng.range(0.52, 0.7) / 2.0;
+    let r = s * 0.31;
     let tilt = rng.range(-0.15, 0.15);
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
     let t = r * rng.range(0.22, 0.32); // one corner reach, everywhere
