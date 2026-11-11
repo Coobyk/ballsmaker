@@ -28,9 +28,9 @@ const DARK_L: f64 = 0.72;
 
 // Eye layout, fractions of the canvas — also emitted as data-eye-*
 // attributes so the site's DOM eyes read them from the SVG itself.
-const EYE_GAP: f64 = 0.09;
-const EYE_W: f64 = 0.05;
-const EYE_H: f64 = 0.12;
+const EYE_GAP: f64 = 0.11;
+const EYE_W: f64 = 0.065;
+const EYE_H: f64 = 0.16;
 const EYE_Y: f64 = 0.50;
 const N_SHAPES: u64 = 8; // one arm per match branch below
 
@@ -253,7 +253,7 @@ mod tests {
         for attr in ["data-eye-l", "data-eye-r", "data-eye-y", "data-eye-w", "data-eye-h", "data-bg"] {
             assert!(s.contains(attr), "missing {attr}");
         }
-        assert!(s.contains("data-eye-l='45.50%'"), "eye layout drifted");
+        assert!(s.contains("data-eye-l='44.50%'"), "eye layout drifted");
     }
 
     #[test]
