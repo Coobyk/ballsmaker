@@ -322,18 +322,90 @@ fn trace(f: &[f32], mw: usize, k: f64) -> String {
             edge = exit_edge;
         }
         if loop_pts.len() >= 3 {
-            d += &format!(
-                "M{:.1},{:.1}L{}Z",
-                loop_pts[0].0 * k,
-                loop_pts[0].1 * k,
-                loop_pts[1..]
-                    .iter()
-                    .map(|(x, y)| format!("{:.1},{:.1} ", x * k, y * k))
-                    .collect::<String>()
-            );
+            d += &curves(&simplify(&loop_pts, 1.2), k);
         }
     }
     d
+}
+
+/// Douglas–Peucker decimation on a closed loop — split the ring at
+/// the point farthest from the centroid, then cull near-collinear
+/// vertices.
+fn simplify(pts: &[(f64, f64)], tol: f64) -> Vec<(f64, f64)> {
+    if pts.len() < 8 {
+        return pts.to_vec();
+    }
+    let (cx, cy) = pts
+        .iter()
+        .fold((0.0, 0.0), |(ax, ay), p| (ax + p.0, ay + p.1));
+    let (cx, cy) = (cx / pts.len() as f64, cy / pts.len() as f64);
+    let si = (0..pts.len())
+        .max_by(|&a, &b| {
+            let da = (pts[a].0 - cx).powi(2) + (pts[a].1 - cy).powi(2);
+            let db = (pts[b].0 - cx).powi(2) + (pts[b].1 - cy).powi(2);
+            da.partial_cmp(&db).unwrap()
+        })
+        .unwrap();
+    // ring as an open polyline si..si+n (wraps back to the split pt)
+    let ring: Vec<(f64, f64)> = (0..=pts.len())
+        .map(|i| pts[(si + i) % pts.len()])
+        .collect();
+    let mut keep = vec![false; ring.len()];
+    keep[0] = true;
+    keep[ring.len() - 1] = true;
+    let mut stack = vec![(0usize, ring.len() - 1)];
+    while let Some((lo, hi)) = stack.pop() {
+        let (ax, ay) = ring[lo];
+        let (bx, by) = ring[hi];
+        let (dx, dy) = (bx - ax, by - ay);
+        let len = (dx * dx + dy * dy).sqrt();
+        let (mut best, mut bi) = (0.0, lo);
+        for i in lo + 1..hi {
+            let (px, py) = ring[i];
+            // degenerate chord (a == b on a closed ring) → fall back
+            // to plain distance from a
+            let d = if len < 1e-9 {
+                ((px - ax) * (px - ax) + (py - ay) * (py - ay)).sqrt()
+            } else {
+                ((px - ax) * dy - (py - ay) * dx).abs() / len
+            };
+            if d > best {
+                (best, bi) = (d, i);
+            }
+        }
+        if best > tol {
+            keep[bi] = true;
+            stack.push((lo, bi));
+            stack.push((bi, hi));
+        }
+    }
+    ring.iter()
+        .enumerate()
+        .filter(|(i, _)| keep[*i])
+        .map(|(_, &p)| p)
+        .collect()
+}
+
+/// Catmull–Rom spline through a closed loop → SVG cubic Béziers.
+/// Each segment's handles come from its neighbours, so the curve
+/// interpolates every point and stays C1 smooth.
+fn curves(pts: &[(f64, f64)], k: f64) -> String {
+    let m = pts.len();
+    let mut d = format!("M{:.1},{:.1}", pts[0].0 * k, pts[0].1 * k);
+    for i in 0..m {
+        let (p0, p1) = (pts[i], pts[(i + 1) % m]);
+        let (pm, p2) = (pts[(i + m - 1) % m], pts[(i + 2) % m]);
+        d += &format!(
+            "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
+            (p0.0 + (p1.0 - pm.0) / 6.0) * k,
+            (p0.1 + (p1.1 - pm.1) / 6.0) * k,
+            (p1.0 - (p2.0 - p0.0) / 6.0) * k,
+            (p1.1 - (p2.1 - p0.1) / 6.0) * k,
+            p1.0 * k,
+            p1.1 * k
+        );
+    }
+    d + "Z"
 }
 
 /// Stable seed for a bot name — same name, same face, unless an
