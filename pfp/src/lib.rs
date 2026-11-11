@@ -79,11 +79,12 @@ fn ngon(n: usize, c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// 5-point star vertices around (c,c), outer r, inner 0.5·r.
+/// 5-point star vertices around (c,c), outer r, inner 0.62·r —
+/// fat enough that rounded corners leave stubby sea-star arms.
 fn star(c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
     (0..10)
         .map(|i| {
-            let rr = if i % 2 == 0 { r } else { r * 0.5 };
+            let rr = if i % 2 == 0 { r } else { r * 0.62 };
             let a = rot + i as f64 * std::f64::consts::TAU / 10.0;
             (c + rr * a.cos(), c + rr * a.sin())
         })
@@ -141,8 +142,8 @@ pub fn render_opts(
     let r = s * rng.range(0.52, 0.7) / 2.0;
     let tilt = rng.range(-0.15, 0.15);
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
-    let rho = r * rng.range(0.18, 0.32); // one corner radius, everywhere
-    let q = rng.range(0.62, 0.9);
+    let rho = r * rng.range(0.10, 0.20); // one corner radius, everywhere
+    let q = rng.range(0.55, 0.75);
 
     // each shape emitted straight as path math — arcs for circle /
     // capsule, straight edges + eased corner curves for the
@@ -205,9 +206,15 @@ fn eased(v: &[(f64, f64)], rho: f64, q: f64) -> String {
         let (ux, uy) = ((ax - px) / la, (ay - py) / la);
         let (wx, wy) = ((bx - px) / lb, (by - py) / lb);
         let alpha = (ux * wx + uy * wy).clamp(-1.0, 1.0).acos();
-        let t = (rho / (alpha / 2.0).tan().max(0.05))
-            .min(la * 0.45)
-            .min(lb * 0.45);
+        let reflex = (ux * wy - uy * wx) * area2 > 0.0;
+        let t = if reflex {
+            // valley: a scoop comparable to the convex rounding
+            (la * 0.4).min(lb * 0.4)
+        } else {
+            (rho / (alpha / 2.0).tan().max(0.05))
+                .min(la * 0.5)
+                .min(lb * 0.5)
+        };
         let (t1x, t1y) = (px + ux * t, py + uy * t);
         let (t2x, t2y) = (px + wx * t, py + wy * t);
         d += &if i == 0 {
@@ -215,7 +222,7 @@ fn eased(v: &[(f64, f64)], rho: f64, q: f64) -> String {
         } else {
             format!("L{t1x:.1},{t1y:.1}")
         };
-        if (ux * wy - uy * wx) * area2 < 0.0 {
+        if !reflex {
             let h = t * q;
             d += &format!(
                 "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
