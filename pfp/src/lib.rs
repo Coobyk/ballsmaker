@@ -1,7 +1,7 @@
 //! BallsMaker — seeded geometric avatars as SVG. One regular shape
 //! (circle, square, triangle, pentagon, hexagon, star, capsule,
-//! diamond) in near-black on off-white, two stadium eye cut-outs.
-//! Deterministic per seed, same seed same face.
+//! diamond) in near-black — or one solid colour — on off-white, two
+//! stadium eye cut-outs. Deterministic per seed, same seed same face.
 
 use thiserror::Error;
 
@@ -111,9 +111,10 @@ pub fn render(seed: u64, size: u32) -> Result<Vec<u8>> {
     render_opts(seed, size, None, true)
 }
 
-/// [`render`] with knobs: `hue` = bg hue in degrees (None →
-/// off-white), `eyes` = draw the eye pair (false → body only, for
-/// live compositing of cursor-tracking eyes).
+/// [`render`] with knobs: `hue` paints the shape one solid colour
+/// (None → near-black), `eyes` = draw the eye pair (false → body
+/// only, for live compositing of cursor-tracking eyes). Background
+/// is always off-white.
 pub fn render_opts(
     seed: u64,
     size: u32,
@@ -126,12 +127,13 @@ pub fn render_opts(
     let mut rng = Rng(seed.max(1));
     let s = size as f64;
     let c = s * 0.5;
-    let bgc = match hue {
+    let bgc = "#f9f9f9";
+    let body = match hue {
         Some(h) => {
-            let (r, g, b) = hsl(h, 0.62, 0.5);
+            let (r, g, b) = hsl(h, 0.72, 0.55);
             format!("#{r:02x}{g:02x}{b:02x}")
         }
-        None => "#f9f9f9".into(),
+        None => BODY.into(),
     };
 
     // seeded extent ~52–70% of the canvas, and a small tilt so even
@@ -164,7 +166,7 @@ pub fn render_opts(
     let mut svg = format!(
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {size} {size}'>\
          <rect width='{size}' height='{size}' fill='{bgc}'/>\
-         <path d='{path}' fill='{BODY}'/>"
+         <path d='{path}' fill='{body}'/>"
     );
     if eyes {
         // stadium cut-outs — rect with rx = w/2, painted bg colour

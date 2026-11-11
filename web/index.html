@@ -98,7 +98,7 @@
     <label>name <input id="name" type="text" placeholder="Verity" /></label>
     <button id="byname">seed from name</button>
     <label>seed <input id="seed" type="number" value="42" /></label>
-    <label>hue <input id="hue" type="range" min="-1" max="360" value="-1" /> <span id="huev">auto-white</span></label>
+    <label>hue <input id="hue" type="range" min="-1" max="360" value="-1" /> <span id="huev">ink</span></label>
     <button id="roll"><svg class="ic"><use href="#i-dice"/></svg> reroll</button>
     <button id="add" class="primary"><svg class="ic"><use href="#i-plus"/></svg> add</button>
     <span id="status"></span>
@@ -156,7 +156,7 @@ function render(seed) {
   const len = wasm.pfp_len();
   const bytes = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
-  const ec = hue < 0 ? "#f9f9f9" : `hsl(${hue}, 62%, 50%)`;
+  const ec = "#f9f9f9"; // eyes match the always-off-white bg
   const emo = EMOS[emoIdx];
   const cell = document.createElement("div");
   cell.className = "cell";
@@ -210,7 +210,7 @@ document.getElementById("byname").onclick = () => {
 };
 document.getElementById("hue").oninput = e => {
   document.getElementById("huev").textContent =
-    e.target.value < 0 ? "auto-white" : e.target.value;
+    e.target.value < 0 ? "ink" : e.target.value;
 };
 </script>
 </body>

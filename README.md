@@ -2,10 +2,10 @@
 
 # BallsMaker
 
-Seeded geometric avatar generator. Near-black shapes — circles,
-squares, triangles, pentagons, hexagons, stars, capsules, diamonds —
-with stadium eye cut-outs. Emitted as SVG; deterministic per seed,
-same seed same face.
+Seeded geometric avatar generator. Near-black or solid-colour
+shapes — circles, squares, triangles, pentagons, hexagons, stars,
+capsules, diamonds — with stadium eye cut-outs on off-white.
+Emitted as SVG; deterministic per seed, same seed same face.
 
 - `pfp/` — pure-Rust SVG generator, used by
   [verity](https://github.com/Coobyk/verity) bots for their pfps
