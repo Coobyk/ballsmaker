@@ -141,19 +141,20 @@ pub fn render_opts(
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
 
     // each shape emitted straight as path math — arcs for circle /
-    // capsule, one continuous bézier loop for the polygon family
+    // capsule, straight edges + eased corner curves for the
+    // polygon family
     let path = match rng.u(8) {
         0 => format!(
             "M{:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}Z",
             c - r, c, c + r, c, c - r, c
         ),
-        1 => blob(&ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), &mut rng), // square
-        2 => blob(&ngon(3, c, r * 1.16, up), &mut rng),       // triangle
-        3 => blob(&ngon(5, c, r * 1.05, up), &mut rng),       // pentagon
-        4 => blob(&ngon(6, c, r, tilt), &mut rng),            // hexagon
-        5 => blob(&star(c, r * 1.1, up), &mut rng),           // star
+        1 => eased(&ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), &mut rng), // square
+        2 => eased(&ngon(3, c, r * 1.16, up), &mut rng),      // triangle
+        3 => eased(&ngon(5, c, r * 1.05, up), &mut rng),      // pentagon
+        4 => eased(&ngon(6, c, r, tilt), &mut rng),           // hexagon
+        5 => eased(&star(c, r * 1.1, up), &mut rng),          // star
         6 => capsule_path(c, r * 1.25, r * 2.0, tilt),        // capsule
-        _ => blob(&ngon(4, c, r * 1.41, tilt), &mut rng),     // diamond
+        _ => eased(&ngon(4, c, r * 1.41, tilt), &mut rng),    // diamond
     };
 
     let mut svg = format!(
@@ -178,38 +179,49 @@ pub fn render_opts(
     Ok(svg.into_bytes())
 }
 
-/// Closed Catmull–Rom blob through a vertex loop — every vertex
-/// plus a midpoint per edge become spline anchors (midpoints get a
-/// tiny seeded nudge off the edge for organic wobble), emitted as
-/// cubic Béziers with seeded tension. τ < 1 hugs the polygon,
-/// τ > 1 melts it.
-fn blob(v: &[(f64, f64)], rng: &mut Rng) -> String {
+/// Closed path through a vertex loop — straight edges, corners
+/// eased by a broad cubic bend rather than a tight circular arc.
+/// Each convex corner: step in `t` along both edges, then a cubic
+/// whose handles run `h = t·q` back along the edges — q ≈ 0.55 is
+/// a circle arc, higher eases in longer and bends later (squircle-
+/// like). Reflex corners (star valleys) scoop with a quadratic.
+fn eased(v: &[(f64, f64)], rng: &mut Rng) -> String {
     let n = v.len();
-    let tau = rng.range(0.85, 1.3) / 6.0;
-    let mut a: Vec<(f64, f64)> = Vec::with_capacity(n * 2);
+    let frac = rng.range(0.3, 0.48);
+    let q = rng.range(0.62, 0.9);
+    let area2: f64 = (0..n)
+        .map(|i| v[i].0 * v[(i + 1) % n].1 - v[(i + 1) % n].0 * v[i].1)
+        .sum();
+    let mut d = String::new();
     for i in 0..n {
-        let (x0, y0) = v[i];
-        let (x1, y1) = v[(i + 1) % n];
-        let (ex, ey) = (x1 - x0, y1 - y0);
-        let el = ex.hypot(ey).max(1e-9);
-        let j = rng.range(-0.05, 0.05) * el;
-        a.push((x0, y0));
-        a.push(((x0 + x1) / 2.0 - ey / el * j, (y0 + y1) / 2.0 + ex / el * j));
-    }
-    let m = a.len();
-    let mut d = format!("M{:.1},{:.1}", a[0].0, a[0].1);
-    for i in 0..m {
-        let (p0, p1) = (a[i], a[(i + 1) % m]);
-        let (pm, p2) = (a[(i + m - 1) % m], a[(i + 2) % m]);
-        d += &format!(
-            "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
-            p0.0 + (p1.0 - pm.0) * tau,
-            p0.1 + (p1.1 - pm.1) * tau,
-            p1.0 - (p2.0 - p0.0) * tau,
-            p1.1 - (p2.1 - p0.1) * tau,
-            p1.0,
-            p1.1
-        );
+        let (px, py) = v[i];
+        let (ax, ay) = v[(i + n - 1) % n];
+        let (bx, by) = v[(i + 1) % n];
+        let (la, lb) = ((ax - px).hypot(ay - py), (bx - px).hypot(by - py));
+        let (ux, uy) = ((ax - px) / la, (ay - py) / la);
+        let (wx, wy) = ((bx - px) / lb, (by - py) / lb);
+        let t = (frac * la).min(frac * lb);
+        let (t1x, t1y) = (px + ux * t, py + uy * t);
+        let (t2x, t2y) = (px + wx * t, py + wy * t);
+        d += &if i == 0 {
+            format!("M{t1x:.1},{t1y:.1}")
+        } else {
+            format!("L{t1x:.1},{t1y:.1}")
+        };
+        if (ux * wy - uy * wx) * area2 < 0.0 {
+            let h = t * q;
+            d += &format!(
+                "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
+                t1x - ux * h,
+                t1y - uy * h,
+                t2x - wx * h,
+                t2y - wy * h,
+                t2x,
+                t2y
+            );
+        } else {
+            d += &format!("Q{px:.1},{py:.1} {t2x:.1},{t2y:.1}");
+        }
     }
     d + "Z"
 }
