@@ -44,27 +44,30 @@ impl Rng {
     }
 }
 
-/// HSL → 8-bit RGB. Hues wrap, s/l clamp.
-fn hsl(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
-    let h = h.rem_euclid(360.0) / 60.0;
-    let s = s.clamp(0.0, 1.0);
-    let l = l.clamp(0.0, 1.0);
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
-    let m = l - c / 2.0;
-    let (r, g, b) = match h as i32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
+/// OKLCH → 8-bit sRGB — perceptually uniform lightness and
+/// chroma, so every hue reads equally saturated and bright.
+fn oklch(l: f64, c: f64, h: f64) -> (u8, u8, u8) {
+    let (a, b) = (c * h.to_radians().cos(), c * h.to_radians().sin());
+    let (lp, mp, sp) = (
+        l + 0.3963377774 * a + 0.2158037573 * b,
+        l - 0.1055613458 * a - 0.0638541729 * b,
+        l - 0.0894841775 * a - 1.2914855480 * b,
+    );
+    let (ll, mm, ss) = (lp.powi(3), mp.powi(3), sp.powi(3));
+    let lin = (
+        4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss,
+        -1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss,
+        -0.0041960863 * ll - 0.7034186147 * mm + 1.7076147010 * ss,
+    );
+    let gam = |x: f64| -> u8 {
+        let x = if x <= 0.0031308 {
+            12.92 * x
+        } else {
+            1.055 * x.powf(1.0 / 2.4) - 0.055
+        };
+        (x.clamp(0.0, 1.0) * 255.0).round() as u8
     };
-    (
-        ((r + m) * 255.0) as u8,
-        ((g + m) * 255.0) as u8,
-        ((b + m) * 255.0) as u8,
-    )
+    (gam(lin.0), gam(lin.1), gam(lin.2))
 }
 
 const BODY: &str = "#0a0a0a";
@@ -160,7 +163,7 @@ pub fn render_opts(
     // depends on the colour mode
     let body = if hue > -1.5 {
         let h = if hue >= 0.0 { hue } else { rng.range(0.0, 360.0) };
-        let (r, g, b) = hsl(h, 0.9, if dark { 0.62 } else { 0.55 });
+        let (r, g, b) = oklch(if dark { 0.72 } else { 0.62 }, 0.17, h);
         format!("#{r:02x}{g:02x}{b:02x}")
     } else {
         inkc.into()
