@@ -147,15 +147,21 @@ pub fn render_opts(
     // polygon family
     let path = match rng.u(8) {
         0 => format!(
-            "M{:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}Z",
-            c - r, c, c + r, c, c - r, c
+            "M{:.1},{:.1}A{rc:.1},{rc:.1} 0 1,0 {:.1},{:.1}A{rc:.1},{rc:.1} 0 1,0 {:.1},{:.1}Z",
+            c - r * 1.1,
+            c,
+            c + r * 1.1,
+            c,
+            c - r * 1.1,
+            c,
+            rc = r * 1.1
         ),
-        1 => eased(&ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), t, q), // square
-        2 => eased(&ngon(3, c, r * 1.16, up), t, q),        // triangle
-        3 => eased(&ngon(5, c, r * 1.05, up), t, q),        // pentagon
-        4 => eased(&ngon(6, c, r, tilt), t, q),             // hexagon
-        5 => eased(&star(c, r * 1.1, up), t, q),            // star
-        6 => capsule_path(c, r * 1.25, r * 2.0, tilt),        // capsule
+        1 => eased(&ngon(4, c, r * 1.45, std::f64::consts::FRAC_PI_4 + tilt), t, q), // square
+        2 => eased(&ngon(3, c, r * 1.3, up), t, q),         // triangle
+        3 => eased(&ngon(5, c, r * 1.18, up), t, q),        // pentagon
+        4 => eased(&ngon(6, c, r * 1.12, tilt), t, q),      // hexagon
+        5 => eased(&star(c, r * 1.22, up), t, q),           // star
+        6 => capsule_path(c, r * 1.4, r * 2.2, tilt),         // capsule
         _ => eased(&ngon(4, c, r * 1.41, tilt), t, q),      // diamond
     };
 
