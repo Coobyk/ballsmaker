@@ -108,18 +108,20 @@ fn capsule_path(c: f64, w: f64, h: f64, tilt: f64) -> String {
 /// Render a BallsMaker avatar at `size`×`size`, return SVG bytes.
 /// Near-black shape on off-white, two stadium eye cut-outs.
 pub fn render(seed: u64, size: u32) -> Result<Vec<u8>> {
-    render_opts(seed, size, None, true)
+    render_opts(seed, size, -1.0, true, false)
 }
 
-/// [`render`] with knobs: `hue` paints the shape one solid colour
-/// (None → near-black), `eyes` = draw the eye pair (false → body
-/// only, for live compositing of cursor-tracking eyes). Background
-/// is always off-white.
+/// [`render`] with knobs: `hue >= 0` paints the shape that colour,
+/// `-1` picks a seeded colour per avatar, `-2` forces monochrome
+/// ink. `eyes` = draw the eye pair (false → body only, for live
+/// compositing of cursor-tracking eyes). `dark` inverts the
+/// palette — light shape on near-black.
 pub fn render_opts(
     seed: u64,
     size: u32,
-    hue: Option<f64>,
+    hue: f64,
     eyes: bool,
+    dark: bool,
 ) -> Result<Vec<u8>> {
     if size == 0 {
         return Err(PfpError::Other("pfp: size 0".into()));
@@ -127,14 +129,7 @@ pub fn render_opts(
     let mut rng = Rng(seed.max(1));
     let s = size as f64;
     let c = s * 0.5;
-    let bgc = "#f9f9f9";
-    let body = match hue {
-        Some(h) => {
-            let (r, g, b) = hsl(h, 0.72, 0.55);
-            format!("#{r:02x}{g:02x}{b:02x}")
-        }
-        None => BODY.into(),
-    };
+    let (bgc, inkc) = if dark { ("#101014", "#f4f4ef") } else { ("#f9f9f9", BODY) };
 
     // fixed extent ~62% of the canvas, and a small tilt so even
     // symmetric shapes feel less rigid
@@ -159,6 +154,16 @@ pub fn render_opts(
         5 => eased(&star(c, r * 1.1, up), t, q),            // star
         6 => capsule_path(c, r * 1.25, r * 2.0, tilt),        // capsule
         _ => eased(&ngon(4, c, r * 1.41, tilt), t, q),      // diamond
+    };
+
+    // colour drawn after the shape pick so the shape never
+    // depends on the colour mode
+    let body = if hue > -1.5 {
+        let h = if hue >= 0.0 { hue } else { rng.range(0.0, 360.0) };
+        let (r, g, b) = hsl(h, 0.72, if dark { 0.62 } else { 0.55 });
+        format!("#{r:02x}{g:02x}{b:02x}")
+    } else {
+        inkc.into()
     };
 
     let mut svg = format!(

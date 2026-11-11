@@ -8,17 +8,18 @@ thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Render an avatar SVG. `hue < 0` = near-black shape, otherwise
-/// the shape gets one solid colour of that hue — background is
-/// always off-white. `eyes != 0` = draw eyes. Returns a pointer
-/// into wasm memory.
+/// Render an avatar SVG. `hue >= 0` = that colour, `-1` = seeded
+/// colour, `-2` = monochrome ink. `eyes != 0` = draw eyes.
+/// `dark != 0` = inverted palette (light shape on near-black).
+/// Returns a pointer into wasm memory.
 #[no_mangle]
-pub extern "C" fn pfp_render(seed: u64, size: u32, hue: f64, eyes: u32) -> *mut u8 {
+pub extern "C" fn pfp_render(seed: u64, size: u32, hue: f64, eyes: u32, dark: u32) -> *mut u8 {
     let svg = verity_pfp::render_opts(
         seed,
         size.max(8).min(1024),
-        if hue < 0.0 { None } else { Some(hue) },
+        hue,
         eyes != 0,
+        dark != 0,
     )
     .unwrap_or_default();
     OUT.with(|o| {

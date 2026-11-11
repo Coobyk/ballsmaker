@@ -73,6 +73,16 @@
   .cell .seed { font-size: 11px; color: #8b8b93; margin: 6px 0; word-break: break-all; }
   .cell button { font-size: 11px; padding: 4px 10px; }
   #status { color: #8b8b93; font-size: 13px; }
+  body.light { background: #f2f2ef; color: #1a1a1e; }
+  body.light .controls, body.light .cell { background: #fbfbf9; border-color: #dddcd6; }
+  body.light input[type=text], body.light input[type=number] {
+    background: #fff; border-color: #d5d4cc; color: #1a1a1e;
+  }
+  body.light button { background: #e8e8e3; border-color: #d5d4cc; color: #1a1a1e; }
+  body.light button:hover { background: #dcdcd6; }
+  body.light button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  body.light .sub, body.light label, body.light .cell .seed,
+  body.light #status { color: #6b6b66; }
 </style>
 </head>
 <body>
@@ -89,6 +99,13 @@
     <path d="m7 10 5 5 5-5"/>
     <path d="M12 15V3"/>
   </symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="4"/>
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+  </symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24">
+    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 21 9.8z"/>
+  </symbol>
 </svg>
 <main>
   <h1>BallsMaker <span style="color:#8ab4f8">wasm</span></h1>
@@ -98,7 +115,8 @@
     <label>name <input id="name" type="text" placeholder="Verity" /></label>
     <button id="byname">seed from name</button>
     <label>seed <input id="seed" type="number" value="42" /></label>
-    <label>hue <input id="hue" type="range" min="-1" max="360" value="-1" /> <span id="huev">ink</span></label>
+    <label>hue <input id="hue" type="range" min="-2" max="360" value="-1" /> <span id="huev">auto</span></label>
+    <button id="mode"><svg class="ic"><use href="#i-sun"/></svg> light</button>
     <button id="roll"><svg class="ic"><use href="#i-dice"/></svg> reroll</button>
     <button id="add" class="primary"><svg class="ic"><use href="#i-plus"/></svg> add</button>
     <span id="status"></span>
@@ -149,26 +167,47 @@ document.addEventListener("mousedown", e => {
   if (e.button === 0 && !e.target.closest("button,input,label,a")) nextEmo();
 });
 
-function render(seed) {
+let dark = matchMedia("(prefers-color-scheme: dark)").matches;
+
+// repaint a cell's avatar + eye colour for the current hue/theme
+function paint(cell) {
+  const seed = cell.dataset.seed;
   const hue = parseFloat(document.getElementById("hue").value);
-  // eyes=0 → body only; the eyes are DOM so they can track the cursor
-  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, 0);
-  const len = wasm.pfp_len();
-  const bytes = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
-  const url = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
-  const ec = "#f9f9f9"; // eyes match the always-off-white bg
+  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, 0, dark ? 1 : 0);
+  const bytes = new Uint8Array(wasm.memory.buffer, ptr, wasm.pfp_len()).slice();
+  const img = cell.querySelector("img");
+  if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+  img.src = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
+  const ec = dark ? "#101014" : "#f9f9f9"; // eyes match the avatar bg
+  cell.querySelectorAll(".eye").forEach(e => e.style.background = ec);
+}
+
+function setMode(d) {
+  dark = d;
+  document.body.classList.toggle("light", !dark);
+  const m = document.getElementById("mode");
+  m.innerHTML = `<svg class="ic"><use href="#i-${dark ? "sun" : "moon"}"/></svg> ${dark ? "light" : "dark"}`;
+  document.querySelectorAll(".cell").forEach(paint);
+}
+document.getElementById("mode").onclick = () => setMode(!dark);
+setMode(dark);
+
+function render(seed) {
   const emo = EMOS[emoIdx];
   const cell = document.createElement("div");
   cell.className = "cell";
-  cell.innerHTML = `<div class="frame"><img src="${url}" alt="seed ${seed}" />
-    <div class="eyes ${emo}"><i class="eye l" style="background:${ec}"></i><i class="eye r" style="background:${ec}"></i></div></div>
+  cell.dataset.seed = seed;
+  cell.innerHTML = `<div class="frame"><img alt="seed ${seed}" />
+    <div class="eyes ${emo}"><i class="eye l"></i><i class="eye r"></i></div></div>
     <div class="seed">seed ${seed}</div>
     <button><svg class="ic"><use href="#i-download"/></svg> download</button>`;
+  paint(cell);
   const dl = -Math.random() * 6;
   cell.querySelectorAll(".eye").forEach(e => e.style.animationDelay = dl + "s");
   cell.querySelector("button").onclick = () => {
     // bake the eyes back in for the download
-    const p2 = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, 1);
+    const hue = parseFloat(document.getElementById("hue").value);
+    const p2 = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, 1, dark ? 1 : 0);
     const b = new Uint8Array(wasm.memory.buffer, p2, wasm.pfp_len()).slice();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([b], { type: "image/svg+xml" }));
@@ -209,8 +248,9 @@ document.getElementById("byname").onclick = () => {
   render(s);
 };
 document.getElementById("hue").oninput = e => {
-  document.getElementById("huev").textContent =
-    e.target.value < 0 ? "ink" : e.target.value;
+  const v = parseFloat(e.target.value);
+  document.getElementById("huev").textContent = v <= -2 ? "ink" : v < 0 ? "auto" : v;
+  document.querySelectorAll(".cell").forEach(paint);
 };
 </script>
 </body>
