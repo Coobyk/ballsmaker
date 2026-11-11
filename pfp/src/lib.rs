@@ -134,28 +134,26 @@ pub fn render_opts(
         None => BODY.into(),
     };
 
-    // seeded extent ~52–70% of the canvas, a small tilt so even
-    // symmetric shapes feel less rigid, and a corner radius that
-    // decides how melted the silhouette is
+    // seeded extent ~52–70% of the canvas, and a small tilt so even
+    // symmetric shapes feel less rigid
     let r = s * rng.range(0.52, 0.7) / 2.0;
     let tilt = rng.range(-0.15, 0.15);
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
-    let rho = r * rng.range(0.22, 0.55);
 
     // each shape emitted straight as path math — arcs for circle /
-    // capsule, circular-fillet corners for the polygon family
+    // capsule, one continuous bézier loop for the polygon family
     let path = match rng.u(8) {
         0 => format!(
             "M{:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}Z",
             c - r, c, c + r, c, c - r, c
         ),
-        1 => rounded(&ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), rho), // square
-        2 => rounded(&ngon(3, c, r * 1.16, up), rho),         // triangle
-        3 => rounded(&ngon(5, c, r * 1.05, up), rho),         // pentagon
-        4 => rounded(&ngon(6, c, r, tilt), rho),              // hexagon
-        5 => rounded(&star(c, r * 1.1, up), rho * 0.8),       // star
+        1 => blob(&ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), &mut rng), // square
+        2 => blob(&ngon(3, c, r * 1.16, up), &mut rng),       // triangle
+        3 => blob(&ngon(5, c, r * 1.05, up), &mut rng),       // pentagon
+        4 => blob(&ngon(6, c, r, tilt), &mut rng),            // hexagon
+        5 => blob(&star(c, r * 1.1, up), &mut rng),           // star
         6 => capsule_path(c, r * 1.25, r * 2.0, tilt),        // capsule
-        _ => rounded(&ngon(4, c, r * 1.41, tilt), rho),       // diamond
+        _ => blob(&ngon(4, c, r * 1.41, tilt), &mut rng),     // diamond
     };
 
     let mut svg = format!(
@@ -180,52 +178,38 @@ pub fn render_opts(
     Ok(svg.into_bytes())
 }
 
-/// Closed path through a vertex loop with rounded corners. Convex
-/// vertices get near-circular fillets: tangent points at distance
-/// t = ρ/tan(α/2) along each edge, then a cubic approximating the
-/// inscribed arc (handle k = 4/3·ρ·tan(β/4), β = π−α). Reflex
-/// vertices (star valleys) get a quadratic scoop through the
-/// vertex. Convexity is decided against the loop's winding so it
-/// works for any vertex order.
-fn rounded(v: &[(f64, f64)], rho: f64) -> String {
+/// Closed Catmull–Rom blob through a vertex loop — every vertex
+/// plus a midpoint per edge become spline anchors (midpoints get a
+/// tiny seeded nudge off the edge for organic wobble), emitted as
+/// cubic Béziers with seeded tension. τ < 1 hugs the polygon,
+/// τ > 1 melts it.
+fn blob(v: &[(f64, f64)], rng: &mut Rng) -> String {
     let n = v.len();
-    let area2: f64 = (0..n)
-        .map(|i| v[i].0 * v[(i + 1) % n].1 - v[(i + 1) % n].0 * v[i].1)
-        .sum();
-    let mut d = String::new();
+    let tau = rng.range(0.85, 1.3) / 6.0;
+    let mut a: Vec<(f64, f64)> = Vec::with_capacity(n * 2);
     for i in 0..n {
-        let (px, py) = v[i];
-        let (ax, ay) = v[(i + n - 1) % n];
-        let (bx, by) = v[(i + 1) % n];
-        let (la, lb) = ((ax - px).hypot(ay - py), (bx - px).hypot(by - py));
-        let (ux, uy) = ((ax - px) / la, (ay - py) / la);
-        let (wx, wy) = ((bx - px) / lb, (by - py) / lb);
-        let alpha = (ux * wx + uy * wy).clamp(-1.0, 1.0).acos();
-        let t = (rho / (alpha / 2.0).tan().max(0.05))
-            .min(la * 0.5)
-            .min(lb * 0.5);
-        let (t1x, t1y) = (px + ux * t, py + uy * t);
-        let (t2x, t2y) = (px + wx * t, py + wy * t);
-        d += &if i == 0 {
-            format!("M{t1x:.1},{t1y:.1}")
-        } else {
-            format!("L{t1x:.1},{t1y:.1}")
-        };
-        if (ux * wy - uy * wx) * area2 < 0.0 {
-            let re = t * (alpha / 2.0).tan();
-            let k = 4.0 / 3.0 * re * ((std::f64::consts::PI - alpha) / 4.0).tan();
-            d += &format!(
-                "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
-                t1x - ux * k,
-                t1y - uy * k,
-                t2x - wx * k,
-                t2y - wy * k,
-                t2x,
-                t2y
-            );
-        } else {
-            d += &format!("Q{px:.1},{py:.1} {t2x:.1},{t2y:.1}");
-        }
+        let (x0, y0) = v[i];
+        let (x1, y1) = v[(i + 1) % n];
+        let (ex, ey) = (x1 - x0, y1 - y0);
+        let el = ex.hypot(ey).max(1e-9);
+        let j = rng.range(-0.05, 0.05) * el;
+        a.push((x0, y0));
+        a.push(((x0 + x1) / 2.0 - ey / el * j, (y0 + y1) / 2.0 + ex / el * j));
+    }
+    let m = a.len();
+    let mut d = format!("M{:.1},{:.1}", a[0].0, a[0].1);
+    for i in 0..m {
+        let (p0, p1) = (a[i], a[(i + 1) % m]);
+        let (pm, p2) = (a[(i + m - 1) % m], a[(i + 2) % m]);
+        d += &format!(
+            "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
+            p0.0 + (p1.0 - pm.0) * tau,
+            p0.1 + (p1.1 - pm.1) * tau,
+            p1.0 - (p2.0 - p0.0) * tau,
+            p1.1 - (p2.1 - p0.1) * tau,
+            p1.0,
+            p1.1
+        );
     }
     d + "Z"
 }
