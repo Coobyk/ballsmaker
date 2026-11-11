@@ -141,8 +141,8 @@ pub fn render_opts(
     let r = s * 0.31;
     let tilt = rng.range(-0.15, 0.15);
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
-    let t = r * rng.range(0.22, 0.32); // one corner reach, everywhere
-    let q = rng.range(0.55, 0.75);
+    let t = r * 0.27; // one corner reach, same for every avatar
+    let q = 0.65;
 
     // each shape emitted straight as path math — arcs for circle /
     // capsule, straight edges + eased corner curves for the
