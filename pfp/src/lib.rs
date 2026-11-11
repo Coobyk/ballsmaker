@@ -88,21 +88,19 @@ fn star(c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Stadium (capsule) vertex loop — two arcs joined by straights.
-fn capsule(c: f64, w: f64, h: f64, tilt: f64) -> Vec<(f64, f64)> {
-    let (r, ch) = (w / 2.0, h / 2.0 - w / 2.0);
+/// Stadium (capsule) outline — two straights joined by two true
+/// semicircle arcs, tilted `tilt` radians about (c,c).
+fn capsule_path(c: f64, w: f64, h: f64, tilt: f64) -> String {
+    let (r, ch) = (w / 2.0, (h - w) / 2.0);
     let (cs, sn) = (tilt.cos(), tilt.sin());
-    (0..32)
-        .map(|i| {
-            let (a, sgn) = if i < 16 {
-                (std::f64::consts::PI + i as f64 * std::f64::consts::PI / 16.0, -1.0)
-            } else {
-                ((i - 16) as f64 * std::f64::consts::PI / 16.0, 1.0)
-            };
-            let (x, y) = (r * a.cos(), sgn * ch + r * a.sin());
-            (c + x * cs - y * sn, c + x * sn + y * cs)
-        })
-        .collect()
+    let rot = |x: f64, y: f64| (c + x * cs - y * sn, c + x * sn + y * cs);
+    let (lt, lb) = (rot(-r, -ch), rot(-r, ch));
+    let (rb, rt) = (rot(r, ch), rot(r, -ch));
+    format!(
+        "M{:.1},{:.1}L{:.1},{:.1}A{r:.1},{r:.1} 0 0 0 {:.1},{:.1}\
+         L{:.1},{:.1}A{r:.1},{r:.1} 0 0 0 {:.1},{:.1}Z",
+        lt.0, lt.1, lb.0, lb.1, rb.0, rb.1, rt.0, rt.1, lt.0, lt.1
+    )
 }
 
 /// Render a BallsMaker avatar at `size`×`size`, return SVG bytes.
@@ -136,32 +134,29 @@ pub fn render_opts(
         None => BODY.into(),
     };
 
-    // seeded extent ~52–70% of the canvas, and a small tilt so even
-    // symmetric shapes feel less rigid
+    // seeded extent ~52–70% of the canvas, a small tilt so even
+    // symmetric shapes feel less rigid, and a corner radius that
+    // decides how melted the silhouette is
     let r = s * rng.range(0.52, 0.7) / 2.0;
-    let tilt = rng.range(-0.12, 0.12);
+    let tilt = rng.range(-0.15, 0.15);
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
+    let rho = r * rng.range(0.22, 0.55);
 
-    // every shape is a vertex loop (circles → 48-gons); circumradius
-    // scaled so the bbox lands near 2r
-    let verts = match rng.u(8) {
-        0 => ngon(48, c, r, 0.0),                            // circle
-        1 => ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), // square
-        2 => ngon(3, c, r * 1.16, up),                       // triangle
-        3 => ngon(5, c, r * 1.05, up),                       // pentagon
-        4 => ngon(6, c, r, tilt),                            // hexagon
-        5 => star(c, r * 1.1, up),                           // star
-        6 => capsule(c, r * 1.25, r * 2.0, tilt),            // capsule
-        _ => ngon(4, c, r * 1.41, tilt),                     // diamond
+    // each shape emitted straight as path math — arcs for circle /
+    // capsule, circular-fillet corners for the polygon family
+    let path = match rng.u(8) {
+        0 => format!(
+            "M{:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}Z",
+            c - r, c, c + r, c, c - r, c
+        ),
+        1 => rounded(&ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), rho), // square
+        2 => rounded(&ngon(3, c, r * 1.16, up), rho),         // triangle
+        3 => rounded(&ngon(5, c, r * 1.05, up), rho),         // pentagon
+        4 => rounded(&ngon(6, c, r, tilt), rho),              // hexagon
+        5 => rounded(&star(c, r * 1.1, up), rho * 0.8),       // star
+        6 => capsule_path(c, r * 1.25, r * 2.0, tilt),        // capsule
+        _ => rounded(&ngon(4, c, r * 1.41, tilt), rho),       // diamond
     };
-
-    // rasterize → blur → threshold → trace — the metaball goo on a
-    // regular shape, melted corners and all, re-vectorized
-    const MW: usize = 288;
-    let mut field = vec![0.0f32; MW * MW];
-    rasterize(&verts, &mut field, MW, MW as f64 / s);
-    blur(&mut field, MW, (MW as f32 * 0.045) as usize);
-    let path = trace(&field, MW, s / MW as f64);
 
     let mut svg = format!(
         "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {size} {size}'>\
@@ -185,225 +180,52 @@ pub fn render_opts(
     Ok(svg.into_bytes())
 }
 
-/// Fill `field` with 1.0 inside the polygon (even-odd ray cast),
-/// vertices given in canvas coords scaled by `k` into grid units.
-fn rasterize(v: &[(f64, f64)], field: &mut [f32], mw: usize, k: f64) {
-    let v: Vec<(f64, f64)> = v.iter().map(|&(x, y)| (x * k, y * k)).collect();
-    for y in 0..mw {
-        for x in 0..mw {
-            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
-            let mut inside = false;
-            let mut j = v.len() - 1;
-            for i in 0..v.len() {
-                let (xi, yi) = v[i];
-                let (xj, yj) = v[j];
-                if (yi > py) != (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi {
-                    inside = !inside;
-                }
-                j = i;
-            }
-            field[y * mw + x] = if inside { 1.0 } else { 0.0 };
-        }
-    }
-}
-
-/// Three separable box-blur passes ≈ a Gaussian.
-fn blur(f: &mut [f32], w: usize, r: usize) {
-    if r == 0 {
-        return;
-    }
-    let d = (2 * r + 1) as f32;
-    let mut t = vec![0.0f32; f.len()];
-    for _ in 0..3 {
-        for y in 0..w {
-            let mut acc: f32 = (0..=r.min(w - 1)).map(|x| f[y * w + x]).sum();
-            for x in 0..w {
-                t[y * w + x] = acc / d;
-                let (a, b) = (x.wrapping_sub(r), x + r + 1);
-                if b < w {
-                    acc += f[y * w + b];
-                }
-                if x >= r {
-                    acc -= f[y * w + a];
-                } else if x == 0 {
-                    acc -= f[y * w];
-                }
-            }
-        }
-        for x in 0..w {
-            let mut acc: f32 = (0..=r.min(w - 1)).map(|y| t[y * w + x]).sum();
-            for y in 0..w {
-                f[y * w + x] = acc / d;
-                let (a, b) = (y.wrapping_sub(r), y + r + 1);
-                if b < w {
-                    acc += t[b * w + x];
-                }
-                if y >= r {
-                    acc -= t[a * w + x];
-                } else if y == 0 {
-                    acc -= t[x];
-                }
-            }
-        }
-    }
-}
-
-/// Marching squares: extract the iso-0.5 contour of the blurred
-/// field and emit it as an SVG path (scaled to canvas coords).
-fn trace(f: &[f32], mw: usize, k: f64) -> String {
-    use std::collections::HashMap;
-    // edge ids: horizontal h(x,y) → y*mw+x; vertical v(x,y) → mw² + y*mw+x
-    let mut segs: Vec<(usize, usize, (f64, f64), (f64, f64))> = vec![];
-    let mut by_edge: HashMap<usize, Vec<usize>> = HashMap::new();
-    let interp = |va: f32, vb: f32| ((0.5 - va) / (vb - va)).clamp(0.0, 1.0) as f64;
-    let pts_of = |f: &[f32], e: usize| -> (f64, f64) {
-        if e < mw * mw {
-            let (ex, ey) = (e % mw, e / mw);
-            (ex as f64 + interp(f[ey * mw + ex], f[ey * mw + ex + 1]), ey as f64)
-        } else {
-            let (ex, ey) = ((e - mw * mw) % mw, (e - mw * mw) / mw);
-            (ex as f64, ey as f64 + interp(f[ey * mw + ex], f[(ey + 1) * mw + ex]))
-        }
-    };
-    for y in 0..mw - 1 {
-        for x in 0..mw - 1 {
-            let (c0, c1) = (f[y * mw + x], f[y * mw + x + 1]);
-            let (c3, c2) = (f[(y + 1) * mw + x], f[(y + 1) * mw + x + 1]);
-            let case = (c0 > 0.5) as u8 | ((c1 > 0.5) as u8) << 1
-                | ((c2 > 0.5) as u8) << 2 | ((c3 > 0.5) as u8) << 3;
-            if case == 0 || case == 15 {
-                continue;
-            }
-            let (top, right) = (y * mw + x, mw * mw + y * mw + x + 1);
-            let (bot, left) = ((y + 1) * mw + x, mw * mw + y * mw + x);
-            let ctr = (c0 + c1 + c2 + c3) / 4.0 > 0.5;
-            let pairs: &[(usize, usize)] = match case {
-                1 | 14 => &[(left, top)],
-                2 | 13 => &[(top, right)],
-                3 | 12 => &[(left, right)],
-                4 | 11 => &[(right, bot)],
-                5 => {
-                    if ctr { &[(left, top), (right, bot)] } else { &[(left, bot), (top, right)] }
-                }
-                6 | 9 => &[(top, bot)],
-                7 | 8 => &[(left, bot)],
-                10 => {
-                    if ctr { &[(top, right), (left, bot)] } else { &[(top, left), (right, bot)] }
-                }
-                _ => &[],
-            };
-            for &(a, b) in pairs {
-                segs.push((a, b, pts_of(f, a), pts_of(f, b)));
-                by_edge.entry(a).or_default().push(segs.len() - 1);
-                by_edge.entry(b).or_default().push(segs.len() - 1);
-            }
-        }
-    }
-    // link segments into closed loops — walk from each unused
-    // segment, following the edge adjacency until it dead-ends or
-    // returns home
-    let mut used = vec![false; segs.len()];
+/// Closed path through a vertex loop with rounded corners. Convex
+/// vertices get near-circular fillets: tangent points at distance
+/// t = ρ/tan(α/2) along each edge, then a cubic approximating the
+/// inscribed arc (handle k = 4/3·ρ·tan(β/4), β = π−α). Reflex
+/// vertices (star valleys) get a quadratic scoop through the
+/// vertex. Convexity is decided against the loop's winding so it
+/// works for any vertex order.
+fn rounded(v: &[(f64, f64)], rho: f64) -> String {
+    let n = v.len();
+    let area2: f64 = (0..n)
+        .map(|i| v[i].0 * v[(i + 1) % n].1 - v[(i + 1) % n].0 * v[i].1)
+        .sum();
     let mut d = String::new();
-    for id in 0..segs.len() {
-        if used[id] {
-            continue;
+    for i in 0..n {
+        let (px, py) = v[i];
+        let (ax, ay) = v[(i + n - 1) % n];
+        let (bx, by) = v[(i + 1) % n];
+        let (la, lb) = ((ax - px).hypot(ay - py), (bx - px).hypot(by - py));
+        let (ux, uy) = ((ax - px) / la, (ay - py) / la);
+        let (wx, wy) = ((bx - px) / lb, (by - py) / lb);
+        let alpha = (ux * wx + uy * wy).clamp(-1.0, 1.0).acos();
+        let t = (rho / (alpha / 2.0).tan().max(0.05))
+            .min(la * 0.5)
+            .min(lb * 0.5);
+        let (t1x, t1y) = (px + ux * t, py + uy * t);
+        let (t2x, t2y) = (px + wx * t, py + wy * t);
+        d += &if i == 0 {
+            format!("M{t1x:.1},{t1y:.1}")
+        } else {
+            format!("L{t1x:.1},{t1y:.1}")
+        };
+        if (ux * wy - uy * wx) * area2 < 0.0 {
+            let re = t * (alpha / 2.0).tan();
+            let k = 4.0 / 3.0 * re * ((std::f64::consts::PI - alpha) / 4.0).tan();
+            d += &format!(
+                "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
+                t1x - ux * k,
+                t1y - uy * k,
+                t2x - wx * k,
+                t2y - wy * k,
+                t2x,
+                t2y
+            );
+        } else {
+            d += &format!("Q{px:.1},{py:.1} {t2x:.1},{t2y:.1}");
         }
-        used[id] = true;
-        let mut loop_pts = vec![segs[id].2, segs[id].3];
-        let mut edge = segs[id].1; // exit edge of the start segment
-        while let Some(&nid) = by_edge
-            .get(&edge)
-            .and_then(|v| v.iter().find(|&&s| !used[s]))
-        {
-            used[nid] = true;
-            let sg = segs[nid];
-            let (exit_pt, exit_edge) = if sg.0 == edge { (sg.3, sg.1) } else { (sg.2, sg.0) };
-            loop_pts.push(exit_pt);
-            edge = exit_edge;
-        }
-        if loop_pts.len() >= 3 {
-            d += &curves(&simplify(&loop_pts, 1.2), k);
-        }
-    }
-    d
-}
-
-/// Douglas–Peucker decimation on a closed loop — split the ring at
-/// the point farthest from the centroid, then cull near-collinear
-/// vertices.
-fn simplify(pts: &[(f64, f64)], tol: f64) -> Vec<(f64, f64)> {
-    if pts.len() < 8 {
-        return pts.to_vec();
-    }
-    let (cx, cy) = pts
-        .iter()
-        .fold((0.0, 0.0), |(ax, ay), p| (ax + p.0, ay + p.1));
-    let (cx, cy) = (cx / pts.len() as f64, cy / pts.len() as f64);
-    let si = (0..pts.len())
-        .max_by(|&a, &b| {
-            let da = (pts[a].0 - cx).powi(2) + (pts[a].1 - cy).powi(2);
-            let db = (pts[b].0 - cx).powi(2) + (pts[b].1 - cy).powi(2);
-            da.partial_cmp(&db).unwrap()
-        })
-        .unwrap();
-    // ring as an open polyline si..si+n (wraps back to the split pt)
-    let ring: Vec<(f64, f64)> = (0..=pts.len())
-        .map(|i| pts[(si + i) % pts.len()])
-        .collect();
-    let mut keep = vec![false; ring.len()];
-    keep[0] = true;
-    keep[ring.len() - 1] = true;
-    let mut stack = vec![(0usize, ring.len() - 1)];
-    while let Some((lo, hi)) = stack.pop() {
-        let (ax, ay) = ring[lo];
-        let (bx, by) = ring[hi];
-        let (dx, dy) = (bx - ax, by - ay);
-        let len = (dx * dx + dy * dy).sqrt();
-        let (mut best, mut bi) = (0.0, lo);
-        for i in lo + 1..hi {
-            let (px, py) = ring[i];
-            // degenerate chord (a == b on a closed ring) → fall back
-            // to plain distance from a
-            let d = if len < 1e-9 {
-                ((px - ax) * (px - ax) + (py - ay) * (py - ay)).sqrt()
-            } else {
-                ((px - ax) * dy - (py - ay) * dx).abs() / len
-            };
-            if d > best {
-                (best, bi) = (d, i);
-            }
-        }
-        if best > tol {
-            keep[bi] = true;
-            stack.push((lo, bi));
-            stack.push((bi, hi));
-        }
-    }
-    ring.iter()
-        .enumerate()
-        .filter(|(i, _)| keep[*i])
-        .map(|(_, &p)| p)
-        .collect()
-}
-
-/// Catmull–Rom spline through a closed loop → SVG cubic Béziers.
-/// Each segment's handles come from its neighbours, so the curve
-/// interpolates every point and stays C1 smooth.
-fn curves(pts: &[(f64, f64)], k: f64) -> String {
-    let m = pts.len();
-    let mut d = format!("M{:.1},{:.1}", pts[0].0 * k, pts[0].1 * k);
-    for i in 0..m {
-        let (p0, p1) = (pts[i], pts[(i + 1) % m]);
-        let (pm, p2) = (pts[(i + m - 1) % m], pts[(i + 2) % m]);
-        d += &format!(
-            "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
-            (p0.0 + (p1.0 - pm.0) / 6.0) * k,
-            (p0.1 + (p1.1 - pm.1) / 6.0) * k,
-            (p1.0 - (p2.0 - p0.0) / 6.0) * k,
-            (p1.1 - (p2.1 - p0.1) / 6.0) * k,
-            p1.0 * k,
-            p1.1 * k
-        );
     }
     d + "Z"
 }
