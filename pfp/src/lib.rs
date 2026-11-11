@@ -38,7 +38,9 @@ impl Rng {
         lo + self.f() * (hi - lo)
     }
     fn u(&mut self, n: u64) -> u64 {
-        self.next() % n
+        // high bits only — xorshift's low bits have tiny periods
+        // (draw 5 mod 8 only yields {0,1,6,7})
+        (self.next() >> 33) % n
     }
 }
 
@@ -77,11 +79,11 @@ fn ngon(n: usize, c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// 5-point star vertices around (c,c), outer r, inner 0.45·r.
+/// 5-point star vertices around (c,c), outer r, inner 0.5·r.
 fn star(c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
     (0..10)
         .map(|i| {
-            let rr = if i % 2 == 0 { r } else { r * 0.45 };
+            let rr = if i % 2 == 0 { r } else { r * 0.5 };
             let a = rot + i as f64 * std::f64::consts::TAU / 10.0;
             (c + rr * a.cos(), c + rr * a.sin())
         })
@@ -139,6 +141,8 @@ pub fn render_opts(
     let r = s * rng.range(0.52, 0.7) / 2.0;
     let tilt = rng.range(-0.15, 0.15);
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
+    let rho = r * rng.range(0.18, 0.32); // one corner radius, everywhere
+    let q = rng.range(0.62, 0.9);
 
     // each shape emitted straight as path math — arcs for circle /
     // capsule, straight edges + eased corner curves for the
@@ -148,13 +152,13 @@ pub fn render_opts(
             "M{:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}A{r:.1},{r:.1} 0 1,0 {:.1},{:.1}Z",
             c - r, c, c + r, c, c - r, c
         ),
-        1 => eased(&ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), &mut rng), // square
-        2 => eased(&ngon(3, c, r * 1.16, up), &mut rng),      // triangle
-        3 => eased(&ngon(5, c, r * 1.05, up), &mut rng),      // pentagon
-        4 => eased(&ngon(6, c, r, tilt), &mut rng),           // hexagon
-        5 => eased(&star(c, r * 1.1, up), &mut rng),          // star
+        1 => eased(&ngon(4, c, r * 1.35, std::f64::consts::FRAC_PI_4 + tilt), rho, q), // square
+        2 => eased(&ngon(3, c, r * 1.16, up), rho, q),        // triangle
+        3 => eased(&ngon(5, c, r * 1.05, up), rho, q),        // pentagon
+        4 => eased(&ngon(6, c, r, tilt), rho, q),             // hexagon
+        5 => eased(&star(c, r * 1.1, up), rho, q),            // star
         6 => capsule_path(c, r * 1.25, r * 2.0, tilt),        // capsule
-        _ => eased(&ngon(4, c, r * 1.41, tilt), &mut rng),    // diamond
+        _ => eased(&ngon(4, c, r * 1.41, tilt), rho, q),      // diamond
     };
 
     let mut svg = format!(
@@ -181,14 +185,14 @@ pub fn render_opts(
 
 /// Closed path through a vertex loop — straight edges, corners
 /// eased by a broad cubic bend rather than a tight circular arc.
-/// Each convex corner: step in `t` along both edges, then a cubic
-/// whose handles run `h = t·q` back along the edges — q ≈ 0.55 is
-/// a circle arc, higher eases in longer and bends later (squircle-
-/// like). Reflex corners (star valleys) scoop with a quadratic.
-fn eased(v: &[(f64, f64)], rng: &mut Rng) -> String {
+/// `rho` is a single corner radius applied everywhere: tangent
+/// distance t = ρ/tan(α/2) (clamped to 45% of each edge), so all
+/// corners read as the same radius regardless of edge length.
+/// Handles run `h = t·q` back along the edges — q ≈ 0.55 is a
+/// circle arc, higher eases in longer and bends later. Reflex
+/// corners (star valleys) scoop with a quadratic.
+fn eased(v: &[(f64, f64)], rho: f64, q: f64) -> String {
     let n = v.len();
-    let frac = rng.range(0.3, 0.48);
-    let q = rng.range(0.62, 0.9);
     let area2: f64 = (0..n)
         .map(|i| v[i].0 * v[(i + 1) % n].1 - v[(i + 1) % n].0 * v[i].1)
         .sum();
@@ -200,7 +204,10 @@ fn eased(v: &[(f64, f64)], rng: &mut Rng) -> String {
         let (la, lb) = ((ax - px).hypot(ay - py), (bx - px).hypot(by - py));
         let (ux, uy) = ((ax - px) / la, (ay - py) / la);
         let (wx, wy) = ((bx - px) / lb, (by - py) / lb);
-        let t = (frac * la).min(frac * lb);
+        let alpha = (ux * wx + uy * wy).clamp(-1.0, 1.0).acos();
+        let t = (rho / (alpha / 2.0).tan().max(0.05))
+            .min(la * 0.45)
+            .min(lb * 0.45);
         let (t1x, t1y) = (px + ux * t, py + uy * t);
         let (t2x, t2y) = (px + wx * t, py + wy * t);
         d += &if i == 0 {
