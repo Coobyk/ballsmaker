@@ -46,24 +46,30 @@
   }
   .cell img { width: 100%; border-radius: 8px; display: block; }
   .frame { position: relative; width: 100%; aspect-ratio: 1; }
-  .eyes { position: absolute; inset: 0; pointer-events: none; transition: transform .16s ease-out; }
+  /* eye geometry comes from the SVG's data-eye-* attrs — these
+     fallbacks (derived from EYE_* in pfp/src/lib.rs) only show if
+     the attrs are missing */
+  .eyes {
+    --ew: 5%; --eh: 12%; --ey: 50%; --el: 45.5%; --er: 54.5%; --ebg: #f9f9f9;
+    position: absolute; inset: 0; pointer-events: none; transition: transform .16s ease-out;
+  }
   .eye {
-    position: absolute; top: 50%; width: 5%; height: 12%;
-    background: #f9f9f9; border-radius: 999px;
+    position: absolute; top: var(--ey); width: var(--ew); height: var(--eh);
+    background: var(--ebg); border-radius: 999px;
     transform: translate(-50%, -50%);
     transition: width .35s ease, height .35s ease, border-radius .35s ease, rotate .35s ease;
     animation: blink 5.5s infinite;
   }
-  .eye.l { left: 45.5%; }
-  .eye.r { left: 54.5%; }
-  .eyes.e-surprised .eye { width: 6%; height: 6%; border-radius: 50%; }
-  .eyes.e-happy .eye { height: 4.6%; }
-  .eyes.e-sleepy .eye { height: 2.6%; }
-  .eyes.e-wink .eye.r { height: 2.2%; }
-  .eyes.e-nice .eye { height: 7%; border-radius: 60% 60% 999px 999px; }
+  .eye.l { left: var(--el); }
+  .eye.r { left: var(--er); }
+  .eyes.e-surprised .eye { width: calc(var(--ew) * 1.2); height: calc(var(--ew) * 1.2); border-radius: 50%; }
+  .eyes.e-happy .eye { height: calc(var(--eh) * 0.38); }
+  .eyes.e-sleepy .eye { height: calc(var(--eh) * 0.22); }
+  .eyes.e-wink .eye.r { height: calc(var(--eh) * 0.18); }
+  .eyes.e-nice .eye { height: calc(var(--eh) * 0.58); border-radius: 60% 60% 999px 999px; }
   .eyes.e-nice .eye.l { rotate: -7deg; }
   .eyes.e-nice .eye.r { rotate: 7deg; }
-  .eyes.e-angry .eye { height: 7%; }
+  .eyes.e-angry .eye { height: calc(var(--eh) * 0.58); }
   .eyes.e-angry .eye.l { rotate: 16deg; }
   .eyes.e-angry .eye.r { rotate: -16deg; }
   @keyframes blink {
@@ -81,6 +87,7 @@
   body.light button { background: #e8e8e3; border-color: #d5d4cc; color: #1a1a1e; }
   body.light button:hover { background: #dcdcd6; }
   body.light button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  body.light { color-scheme: light; }
   body.light .sub, body.light label, body.light .cell .seed,
   body.light #status { color: #6b6b66; }
 </style>
@@ -113,12 +120,12 @@
 
   <div class="controls">
     <label>name <input id="name" type="text" placeholder="Verity" /></label>
-    <button id="byname">seed from name</button>
+    <button id="byname" disabled>seed from name</button>
     <label>seed <input id="seed" type="number" value="42" /></label>
     <label>hue <input id="hue" type="range" min="-2" max="360" value="-1" /> <span id="huev">auto</span></label>
-    <button id="mode"><svg class="ic"><use href="#i-sun"/></svg> light</button>
-    <button id="roll"><svg class="ic"><use href="#i-dice"/></svg> reroll</button>
-    <button id="add" class="primary"><svg class="ic"><use href="#i-plus"/></svg> add</button>
+    <button id="mode" disabled><svg class="ic"><use href="#i-sun"/></svg> light</button>
+    <button id="roll" disabled><svg class="ic"><use href="#i-dice"/></svg> reroll</button>
+    <button id="add" class="primary" disabled><svg class="ic"><use href="#i-plus"/></svg> add</button>
     <span id="status"></span>
   </div>
 
@@ -134,22 +141,32 @@ async function init() {
   const resp = await fetch("pfp.wasm");
   const { instance } = await WebAssembly.instantiateStreaming(resp, {});
   wasm = instance.exports;
-  status.textContent = "wasm ready — " + resp.headers.get("content-length") + " bytes";
+  document.querySelectorAll(".controls button").forEach(b => b.disabled = false);
+  status.textContent = "wasm ready — " + (resp.headers.get("content-length") ?? "?") + " bytes";
   render(42); render(7); render(1337);
 }
 init().catch(e => status.textContent = "wasm failed: " + e);
 
-function nameSeed(name) {
-  const enc = new TextEncoder().encode(name);
-  const ptr = wasm.pfp_render ? null : null;
-  // pfp_name_seed(ptr, len) — need scratch memory; write into wasm mem
-  // via a temp render first so OUT buffer exists? Simpler: compute
-  // FNV-1a in JS — same hash.
-  let h = 0xcbf29ce484222325n;
-  for (const b of enc) { h ^= BigInt(b); h = (h * 0x100000001b3n) & 0xffffffffffffffffn; }
-  return h;
+// fill codes mirror the wasm ABI — see fill() in pfp-wasm/src/lib.rs
+const FILL_INK = -2, FILL_AUTO = -1;
+
+// the wasm OUT buffer holds the last render; read it before the
+// next pfp_render call
+const SIZE = 512;
+
+// eyes follow the cursor, capped — full travel at 300px away;
+// blink period must match the CSS `blink` animation
+const TRACK_FULL_PX = 300, TRACK_FRAC = 0.05, BLINK_PERIOD_S = 5.5;
+
+function seedFromName(name) {
+  const enc = new TextEncoder().encode(name).slice(0, wasm.pfp_scratch_len());
+  const p = wasm.pfp_scratch();
+  new Uint8Array(wasm.memory.buffer, p, enc.length).set(enc);
+  // mask to u64 — wasm hands back a signed i64
+  return wasm.pfp_name_seed(p, enc.length) & 0xffffffffffffffffn;
 }
 
+// class names in EMOS must match the .eyes.e-* rules in <style>
 const EMOS = ["", "e-happy", "e-surprised", "e-nice", "e-angry", "e-sleepy", "e-wink"];
 let emoIdx = 0; // all blobs share one emotion at a time
 
@@ -158,7 +175,7 @@ function nextEmo() {
   document.querySelectorAll(".eyes").forEach(e => e.className = "eyes " + EMOS[emoIdx]);
 }
 document.addEventListener("keydown", e => {
-  if (e.code === "Space" && !e.target.closest("input,textarea")) {
+  if (e.code === "Space" && !e.target.closest("input,textarea,button,a")) {
     e.preventDefault();
     nextEmo();
   }
@@ -167,19 +184,27 @@ document.addEventListener("mousedown", e => {
   if (e.button === 0 && !e.target.closest("button,input,label,a")) nextEmo();
 });
 
-let dark = matchMedia("(prefers-color-scheme: dark)").matches;
+const prefersDark = matchMedia("(prefers-color-scheme: dark)");
+let dark = prefersDark.matches;
 
-// repaint a cell's avatar + eye colour for the current hue/theme
+// repaint a cell's avatar + eyes for the current hue/theme. The
+// SVG carries its eye geometry in data-eye-* so the DOM eyes stay
+// in sync with baked ones automatically.
 function paint(cell) {
   const seed = cell.dataset.seed;
   const hue = parseFloat(document.getElementById("hue").value);
-  const ptr = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, 0, dark ? 1 : 0);
-  const bytes = new Uint8Array(wasm.memory.buffer, ptr, wasm.pfp_len()).slice();
+  const ptr = wasm.pfp_render(BigInt(seed), SIZE, hue, 0, dark ? 1 : 0);
+  const text = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, wasm.pfp_len()));
   const img = cell.querySelector("img");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
-  img.src = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
-  const ec = dark ? "#101014" : "#f9f9f9"; // eyes match the avatar bg
-  cell.querySelectorAll(".eye").forEach(e => e.style.background = ec);
+  img.src = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+  const d = new DOMParser().parseFromString(text, "image/svg+xml").documentElement.dataset;
+  if (d.eyeL === undefined) return; // parse failed — keep the fallbacks
+  const eyes = cell.querySelector(".eyes");
+  for (const [k, v] of [["--el", "eyeL"], ["--er", "eyeR"], ["--ey", "eyeY"],
+                        ["--ew", "eyeW"], ["--eh", "eyeH"]])
+    eyes.style.setProperty(k, d[v]);
+  eyes.style.setProperty("--ebg", d.bg);
 }
 
 function setMode(d) {
@@ -190,6 +215,7 @@ function setMode(d) {
   document.querySelectorAll(".cell").forEach(paint);
 }
 document.getElementById("mode").onclick = () => setMode(!dark);
+prefersDark.addEventListener("change", e => setMode(e.matches));
 setMode(dark);
 
 function render(seed) {
@@ -202,7 +228,7 @@ function render(seed) {
     <div class="seed">seed ${seed}</div>
     <button><svg class="ic"><use href="#i-download"/></svg> download</button>`;
   paint(cell);
-  const dl = -Math.random() * 6;
+  const dl = -Math.random() * BLINK_PERIOD_S;
   cell.querySelectorAll(".eye").forEach(e => e.style.animationDelay = dl + "s");
   cell.querySelector("button").onclick = () => {
     // bake the eyes back in for the download
@@ -219,14 +245,13 @@ function render(seed) {
   grid.prepend(cell);
 }
 
-// eyes follow the cursor — translate the pair toward it, capped
 document.addEventListener("mousemove", e => {
   document.querySelectorAll(".eyes").forEach(eyes => {
-    const f = eyes.parentElement.getBoundingClientRect();
+    const f = eyes.closest(".frame").getBoundingClientRect();
     const dx = e.clientX - (f.left + f.width / 2);
     const dy = e.clientY - (f.top + f.height / 2);
     const d = Math.hypot(dx, dy) || 1;
-    const t = Math.min(d / 300, 1) * f.width * 0.05;
+    const t = Math.min(d / TRACK_FULL_PX, 1) * f.width * TRACK_FRAC;
     eyes.style.transform = `translate(${dx / d * t}px, ${dy / d * t}px)`;
   });
 });
@@ -239,17 +264,20 @@ document.getElementById("roll").onclick = () => {
   }
 };
 document.getElementById("add").onclick = () => {
-  render(BigInt(document.getElementById("seed").value || "42"));
+  // type=number allows "4.2"/"1e5" — BigInt() would throw on those
+  const v = parseFloat(document.getElementById("seed").value);
+  render(BigInt(Math.trunc(Number.isFinite(v) ? v : 42)));
 };
 document.getElementById("byname").onclick = () => {
   const n = document.getElementById("name").value || "Verity";
-  const s = nameSeed(n);
+  const s = seedFromName(n).toString();
   document.getElementById("seed").value = s;
   render(s);
 };
 document.getElementById("hue").oninput = e => {
   const v = parseFloat(e.target.value);
-  document.getElementById("huev").textContent = v <= -2 ? "ink" : v < 0 ? "auto" : v;
+  document.getElementById("huev").textContent =
+    v <= FILL_INK ? "ink" : v <= FILL_AUTO ? "auto" : v; // < -1.5 / < 0 in fill()
   document.querySelectorAll(".cell").forEach(paint);
 };
 </script>

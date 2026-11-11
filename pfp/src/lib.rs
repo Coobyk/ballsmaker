@@ -1,189 +1,109 @@
 //! BallsMaker — seeded geometric avatars as SVG. One regular shape
 //! (circle, square, triangle, pentagon, hexagon, star, capsule,
-//! diamond) in near-black — or one solid colour — on off-white, two
+//! diamond) in ink or a seeded colour, on a light or dark field, two
 //! stadium eye cut-outs. Deterministic per seed, same seed same face.
 
-use thiserror::Error;
+mod color;
+mod rng;
+mod shape;
 
-type Result<T> = std::result::Result<T, PfpError>;
+use rng::Rng;
 
-#[derive(Debug, Error)]
-pub enum PfpError {
-    #[error("{0}")]
-    Other(String),
+/// What paints the shape. `Ink` is monochrome, `Auto` draws a hue
+/// from the seed, `Hue` pins one in degrees.
+#[derive(Clone, Copy)]
+pub enum Fill {
+    Auto,
+    Ink,
+    Hue(f64),
 }
 
-impl From<PfpError> for std::io::Error {
-    fn from(e: PfpError) -> Self {
-        std::io::Error::new(std::io::ErrorKind::Other, e.to_string())
-    }
-}
+// Look constants — the whole silhouette + palette tuning lives here.
+const EXTENT: f64 = 0.31;
+const CORNER_REACH: f64 = 0.27; // corner span along each edge, ×r
+const CORNER_BEND: f64 = 0.65; // cubic handle length, ×reach
+const CHROMA: f64 = 0.22;
+const LIGHT_L: f64 = 0.62;
+const DARK_L: f64 = 0.72;
 
-/// xorshift64* — small, fast, plenty for art.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x >> 12;
-        x ^= x << 25;
-        x ^= x >> 27;
-        self.0 = x;
-        x.wrapping_mul(0x2545F4914F6CDD1D)
-    }
-    fn f(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
-    }
-    fn range(&mut self, lo: f64, hi: f64) -> f64 {
-        lo + self.f() * (hi - lo)
-    }
-    fn u(&mut self, n: u64) -> u64 {
-        // high bits only — xorshift's low bits have tiny periods
-        // (draw 5 mod 8 only yields {0,1,6,7})
-        (self.next() >> 33) % n
-    }
-}
-
-/// OKLCH → 8-bit sRGB — perceptually uniform lightness and
-/// chroma, so every hue reads equally saturated and bright.
-fn oklch(l: f64, c: f64, h: f64) -> (u8, u8, u8) {
-    let (a, b) = (c * h.to_radians().cos(), c * h.to_radians().sin());
-    let (lp, mp, sp) = (
-        l + 0.3963377774 * a + 0.2158037573 * b,
-        l - 0.1055613458 * a - 0.0638541729 * b,
-        l - 0.0894841775 * a - 1.2914855480 * b,
-    );
-    let (ll, mm, ss) = (lp.powi(3), mp.powi(3), sp.powi(3));
-    let lin = (
-        4.0767416621 * ll - 3.3077115913 * mm + 0.2309699292 * ss,
-        -1.2684380046 * ll + 2.6097574011 * mm - 0.3413193965 * ss,
-        -0.0041960863 * ll - 0.7034186147 * mm + 1.7076147010 * ss,
-    );
-    let gam = |x: f64| -> u8 {
-        let x = if x <= 0.0031308 {
-            12.92 * x
-        } else {
-            1.055 * x.powf(1.0 / 2.4) - 0.055
-        };
-        (x.clamp(0.0, 1.0) * 255.0).round() as u8
-    };
-    (gam(lin.0), gam(lin.1), gam(lin.2))
-}
-
-const BODY: &str = "#0a0a0a";
-
-/// Regular n-gon as vertices around (c,c).
-fn ngon(n: usize, c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
-    (0..n)
-        .map(|i| {
-            let a = rot + i as f64 * std::f64::consts::TAU / n as f64;
-            (c + r * a.cos(), c + r * a.sin())
-        })
-        .collect()
-}
-
-/// 5-point star vertices around (c,c), outer r, inner 0.56·r.
-fn star(c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
-    (0..10)
-        .map(|i| {
-            let rr = if i % 2 == 0 { r } else { r * 0.56 };
-            let a = rot + i as f64 * std::f64::consts::TAU / 10.0;
-            (c + rr * a.cos(), c + rr * a.sin())
-        })
-        .collect()
-}
-
-/// Stadium (capsule) outline — two straights joined by two true
-/// semicircle arcs, tilted `tilt` radians about (c,c).
-fn capsule_path(c: f64, w: f64, h: f64, tilt: f64) -> String {
-    let (r, ch) = (w / 2.0, (h - w) / 2.0);
-    let (cs, sn) = (tilt.cos(), tilt.sin());
-    let rot = |x: f64, y: f64| (c + x * cs - y * sn, c + x * sn + y * cs);
-    let (lt, lb) = (rot(-r, -ch), rot(-r, ch));
-    let (rb, rt) = (rot(r, ch), rot(r, -ch));
-    format!(
-        "M{:.1},{:.1}L{:.1},{:.1}A{r:.1},{r:.1} 0 0 0 {:.1},{:.1}\
-         L{:.1},{:.1}A{r:.1},{r:.1} 0 0 0 {:.1},{:.1}Z",
-        lt.0, lt.1, lb.0, lb.1, rb.0, rb.1, rt.0, rt.1, lt.0, lt.1
-    )
-}
+// Eye layout, fractions of the canvas — also emitted as data-eye-*
+// attributes so the site's DOM eyes read them from the SVG itself.
+const EYE_GAP: f64 = 0.09;
+const EYE_W: f64 = 0.05;
+const EYE_H: f64 = 0.12;
+const EYE_Y: f64 = 0.50;
+const N_SHAPES: u64 = 8; // one arm per match branch below
 
 /// Render a BallsMaker avatar at `size`×`size`, return SVG bytes.
-/// Near-black shape on off-white, two stadium eye cut-outs.
-pub fn render(seed: u64, size: u32) -> Result<Vec<u8>> {
-    render_opts(seed, size, -1.0, true, false)
+/// Seeded colour, eyes drawn, light field.
+pub fn render(seed: u64, size: u32) -> Vec<u8> {
+    render_opts(seed, size, Fill::Auto, true, false)
 }
 
-/// [`render`] with knobs: `hue >= 0` paints the shape that colour,
-/// `-1` picks a seeded colour per avatar, `-2` forces monochrome
-/// ink. `eyes` = draw the eye pair (false → body only, for live
-/// compositing of cursor-tracking eyes). `dark` inverts the
-/// palette — light shape on near-black.
-pub fn render_opts(
-    seed: u64,
-    size: u32,
-    hue: f64,
-    eyes: bool,
-    dark: bool,
-) -> Result<Vec<u8>> {
-    if size == 0 {
-        return Err(PfpError::Other("pfp: size 0".into()));
-    }
-    let mut rng = Rng(seed.max(1));
+/// [`render`] with knobs: `fill` chooses the shape paint, `eyes`
+/// draws the eye pair (false → body only, for live compositing of
+/// cursor-tracking eyes), `dark` inverts the palette — light shape
+/// on near-black.
+pub fn render_opts(seed: u64, size: u32, fill: Fill, eyes: bool, dark: bool) -> Vec<u8> {
+    let size = size.clamp(8, 4096);
     let s = size as f64;
     let c = s * 0.5;
-    let (bgc, inkc) = if dark { ("#101014", "#f4f4ef") } else { ("#f9f9f9", BODY) };
+    let (bgc, inkc) = color::palette(dark);
 
-    // fixed extent ~62% of the canvas, and a small tilt so even
-    // symmetric shapes feel less rigid
-    let r = s * 0.31;
+    let mut rng = Rng::new(seed);
+    let r = s * EXTENT;
     let tilt = rng.range(-0.15, 0.15);
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
-    let t = r * 0.27; // one corner reach, same for every avatar
-    let q = 0.65;
+    let t = r * CORNER_REACH;
 
-    // each shape emitted straight as path math — arcs for circle /
-    // capsule, straight edges + eased corner curves for the
-    // polygon family
-    let path = match rng.u(8) {
-        0 => format!(
-            "M{:.1},{:.1}A{rc:.1},{rc:.1} 0 1,0 {:.1},{:.1}A{rc:.1},{rc:.1} 0 1,0 {:.1},{:.1}Z",
-            c - r * 1.1,
-            c,
-            c + r * 1.1,
-            c,
-            c - r * 1.1,
-            c,
-            rc = r * 1.1
+    let path = match rng.u(N_SHAPES) {
+        0 => shape::circle(c, r * 1.1),
+        // square gets the largest radius — at four corners, that's
+        // what reads as "the same size" next to the others
+        1 => shape::eased(
+            &shape::ngon(4, c, r * 1.45, std::f64::consts::FRAC_PI_4 + tilt),
+            t,
+            CORNER_BEND,
         ),
-        1 => eased(&ngon(4, c, r * 1.45, std::f64::consts::FRAC_PI_4 + tilt), t, q), // square
-        2 => eased(&ngon(3, c, r * 1.3, up), t, q),         // triangle
-        3 => eased(&ngon(5, c, r * 1.18, up), t, q),        // pentagon
-        4 => eased(&ngon(6, c, r * 1.12, tilt), t, q),      // hexagon
-        5 => eased(&star(c, r * 1.22, up), t, q),           // star
-        6 => capsule_path(c, r * 1.4, r * 2.2, tilt),         // capsule
-        _ => eased(&ngon(4, c, r * 1.41, tilt), t, q),      // diamond
+        2 => shape::eased(&shape::ngon(3, c, r * 1.3, up), t, CORNER_BEND), // triangle
+        3 => shape::eased(&shape::ngon(5, c, r * 1.18, up), t, CORNER_BEND), // pentagon
+        4 => shape::eased(&shape::ngon(6, c, r * 1.12, tilt), t, CORNER_BEND), // hexagon
+        5 => shape::eased(&shape::star(c, r * 1.22, up), t, CORNER_BEND),   // star
+        6 => shape::capsule(c, r * 1.4, r * 2.2, tilt),
+        _ => shape::eased(&shape::ngon(4, c, r * 1.41, tilt), t, CORNER_BEND), // diamond
     };
 
-    // colour drawn after the shape pick so the shape never
-    // depends on the colour mode
-    let body = if hue > -1.5 {
-        let h = if hue >= 0.0 { hue } else { rng.range(0.0, 360.0) };
-        let (r, g, b) = oklch(if dark { 0.72 } else { 0.62 }, 0.22, h);
-        format!("#{r:02x}{g:02x}{b:02x}")
-    } else {
-        inkc.into()
+    // colour drawn after the shape pick, so shape never depends on
+    // fill — and the seeded hue is drawn unconditionally so every
+    // fill mode consumes the same rng stream
+    let seeded_hue = rng.range(0.0, 360.0);
+    let body = match fill {
+        Fill::Ink => inkc.to_owned(),
+        f => {
+            let h = match f {
+                Fill::Hue(h) => h,
+                _ => seeded_hue,
+            };
+            let (r, g, b) = color::oklch(if dark { DARK_L } else { LIGHT_L }, CHROMA, h);
+            format!("#{r:02x}{g:02x}{b:02x}")
+        }
     };
 
     let mut svg = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {size} {size}'>\
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {size} {size}' \
+         data-eye-l='{:.2}%' data-eye-r='{:.2}%' data-eye-y='{:.2}%' \
+         data-eye-w='{:.2}%' data-eye-h='{:.2}%' data-bg='{bgc}'>\
          <rect width='{size}' height='{size}' fill='{bgc}'/>\
-         <path d='{path}' fill='{body}'/>"
+         <path d='{path}' fill='{body}'/>",
+        (0.5 - EYE_GAP / 2.0) * 100.0,
+        (0.5 + EYE_GAP / 2.0) * 100.0,
+        EYE_Y * 100.0,
+        EYE_W * 100.0,
+        EYE_H * 100.0,
     );
     if eyes {
-        // stadium cut-outs — rect with rx = w/2, painted bg colour
-        let (gap, ew, eh, ey) = (s * 0.09, s * 0.05, s * 0.12, s * 0.5);
-        for ex in [c - gap / 2.0, c + gap / 2.0] {
+        let (ew, eh, ey) = (s * EYE_W, s * EYE_H, s * EYE_Y);
+        for ex in [c - s * EYE_GAP / 2.0, c + s * EYE_GAP / 2.0] {
             svg += &format!(
                 "<rect x='{:.1}' y='{:.1}' width='{ew:.1}' height='{eh:.1}' \
                  rx='{:.1}' fill='{bgc}'/>",
@@ -194,70 +114,15 @@ pub fn render_opts(
         }
     }
     svg += "</svg>";
-    Ok(svg.into_bytes())
+    svg.into_bytes()
 }
 
-/// Closed path through a vertex loop — straight edges, corners
-/// eased by a broad cubic bend rather than a tight circular arc.
-/// `tr` is a single corner reach applied everywhere: each corner
-/// steps `tr` along both edges (clamped to half the edge), so all
-/// corners span the same distance regardless of angle — a sharp
-/// tip and an obtuse corner read equally rounded. Handles run
-/// `h = t·q` back along the edges — q ≈ 0.55 is a circle arc,
-/// higher eases in longer and bends later. Reflex corners (star
-/// valleys) scoop with a quadratic.
-fn eased(v: &[(f64, f64)], tr: f64, q: f64) -> String {
-    let n = v.len();
-    let area2: f64 = (0..n)
-        .map(|i| v[i].0 * v[(i + 1) % n].1 - v[(i + 1) % n].0 * v[i].1)
-        .sum();
-    let mut d = String::new();
-    for i in 0..n {
-        let (px, py) = v[i];
-        let (ax, ay) = v[(i + n - 1) % n];
-        let (bx, by) = v[(i + 1) % n];
-        let (la, lb) = ((ax - px).hypot(ay - py), (bx - px).hypot(by - py));
-        let (ux, uy) = ((ax - px) / la, (ay - py) / la);
-        let (wx, wy) = ((bx - px) / lb, (by - py) / lb);
-        let reflex = (ux * wy - uy * wx) * area2 > 0.0;
-        let t = if reflex {
-            // valley: a scoop comparable to the convex rounding
-            (la * 0.4).min(lb * 0.4)
-        } else {
-            tr.min(la * 0.5).min(lb * 0.5)
-        };
-        let (t1x, t1y) = (px + ux * t, py + uy * t);
-        let (t2x, t2y) = (px + wx * t, py + wy * t);
-        d += &if i == 0 {
-            format!("M{t1x:.1},{t1y:.1}")
-        } else {
-            format!("L{t1x:.1},{t1y:.1}")
-        };
-        if !reflex {
-            let h = t * q;
-            d += &format!(
-                "C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}",
-                t1x - ux * h,
-                t1y - uy * h,
-                t2x - wx * h,
-                t2y - wy * h,
-                t2x,
-                t2y
-            );
-        } else {
-            d += &format!("Q{px:.1},{py:.1} {t2x:.1},{t2y:.1}");
-        }
-    }
-    d + "Z"
-}
-
-/// Stable seed for a bot name — same name, same face, unless an
-/// explicit seed overrides it.
-pub fn name_seed(name: &str) -> u64 {
-    // FNV-1a
+/// Stable seed for a name — same name, same face. FNV-1a over the
+/// raw bytes; callers normalize (trim, case) before hashing.
+pub fn name_seed(name: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
-    for b in name.as_bytes() {
-        h ^= *b as u64;
+    for &b in name {
+        h ^= b as u64;
         h = h.wrapping_mul(0x100000001b3);
     }
     h
@@ -266,17 +131,148 @@ pub fn name_seed(name: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
-    #[test]
-    fn renders_svg() {
-        let svg = render(42, 256).unwrap();
-        assert!(svg.starts_with(b"<svg"));
-        assert!(svg.len() > 200);
+    fn svg(seed: u64, fill: Fill, eyes: bool, dark: bool) -> String {
+        String::from_utf8(render_opts(seed, 256, fill, eyes, dark)).unwrap()
+    }
+
+    fn path_d(s: &str) -> &str {
+        let start = s.find("d='").unwrap() + 3;
+        &s[start..start + s[start..].find('\'').unwrap()]
     }
 
     #[test]
     fn deterministic_per_seed() {
-        assert_eq!(render(7, 128).unwrap(), render(7, 128).unwrap());
-        assert_ne!(render(7, 128).unwrap(), render(8, 128).unwrap());
+        assert_eq!(render(7, 128), render(7, 128));
+        assert_ne!(render(7, 128), render(8, 128));
+    }
+
+    // Regression: low-bit sampling once made arms {2,3,4,5}
+    // unreachable — triangles, pentagons, hexagons and stars
+    // silently disappeared.
+    #[test]
+    fn every_shape_is_reachable() {
+        let mut seen = HashSet::new();
+        for seed in 0..500u64 {
+            let s = svg(seed, Fill::Ink, false, false);
+            let d = path_d(&s);
+            let (a, q, c) = (
+                d.matches('A').count(),
+                d.matches('Q').count(),
+                d.matches('C').count(),
+            );
+            seen.insert(if a > 0 {
+                if d.contains('L') {
+                    "capsule"
+                } else {
+                    "circle"
+                }
+            } else if q > 0 {
+                "star"
+            } else if c == 4 {
+                // square stands axis-aligned, diamond on a point:
+                // the first point of a diamond's path sits far out
+                // on x, close to centre on y
+                let num = |s: &str| -> f64 {
+                    s.chars()
+                        .take_while(|ch| ch.is_ascii_digit() || *ch == '-' || *ch == '.')
+                        .collect::<String>()
+                        .parse()
+                        .unwrap()
+                };
+                let (mx, my) = (num(&d[1..]), num(&d[d.find(',').unwrap() + 1..]));
+                if (mx - 128.0).abs() > (my - 128.0).abs() * 2.0 {
+                    "diamond"
+                } else {
+                    "square"
+                }
+            } else {
+                match c {
+                    3 => "triangle",
+                    5 => "pentagon",
+                    6 => "hexagon",
+                    _ => "?",
+                }
+            });
+        }
+        assert_eq!(seen.len(), 8, "{seen:?}");
+    }
+
+    // Same regression, one level down: `u(8)` must cover all arms
+    // from every stream position it might be drawn at.
+    #[test]
+    fn shape_arm_is_fair() {
+        for draws in 0..4 {
+            let mut seen = HashSet::new();
+            for seed in 0..1000u64 {
+                let mut r = Rng::new(seed);
+                for _ in 0..draws {
+                    r.f();
+                }
+                seen.insert(r.u(8));
+            }
+            assert_eq!(seen.len(), 8, "biased at draw {draws}");
+        }
+    }
+
+    #[test]
+    fn dark_and_light_swap_palette() {
+        assert!(svg(1, Fill::Ink, false, false).contains("data-bg='#f9f9f9'"));
+        assert!(svg(1, Fill::Ink, false, true).contains("data-bg='#101014'"));
+    }
+
+    #[test]
+    fn eyes_toggle() {
+        assert_eq!(svg(1, Fill::Ink, true, false).matches("<rect").count(), 3);
+        assert_eq!(svg(1, Fill::Ink, false, false).matches("<rect").count(), 1);
+    }
+
+    #[test]
+    fn fill_modes() {
+        let body_fill = |s: &str| {
+            s.split("fill='").nth(2).unwrap().split('\'').next().unwrap().to_owned()
+        };
+        assert_eq!(body_fill(&svg(1, Fill::Ink, false, false)), "#0a0a0a");
+        assert_eq!(
+            body_fill(&svg(1, Fill::Hue(200.0), false, false)),
+            body_fill(&svg(1, Fill::Hue(200.0), false, false))
+        );
+        // the seeded colour varies per seed
+        let colours: HashSet<String> = (0..50)
+            .map(|s| body_fill(&svg(s, Fill::Auto, false, false)))
+            .collect();
+        assert!(colours.len() > 1);
+    }
+
+    // The site reads eye geometry + bg from these attributes —
+    // they're the contract, not decoration.
+    #[test]
+    fn publishes_eye_geometry() {
+        let s = svg(1, Fill::Ink, false, false);
+        for attr in ["data-eye-l", "data-eye-r", "data-eye-y", "data-eye-w", "data-eye-h", "data-bg"] {
+            assert!(s.contains(attr), "missing {attr}");
+        }
+        assert!(s.contains("data-eye-l='45.50%'"), "eye layout drifted");
+    }
+
+    #[test]
+    fn seeds_are_distinct() {
+        assert_ne!(render(0, 128), render(1, 128));
+    }
+
+    #[test]
+    fn clamps_size() {
+        assert!(String::from_utf8(render(1, 0))
+            .unwrap()
+            .contains("viewBox='0 0 8 8'"));
+    }
+
+    // Golden vector — the bots' faces depend on this hash never
+    // changing.
+    #[test]
+    fn name_seed_stable() {
+        assert_eq!(name_seed(b"Verity"), 0xc279c5833470fb72);
+        assert_ne!(name_seed(b"Verity"), name_seed(b"verity"));
     }
 }
