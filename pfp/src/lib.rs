@@ -163,7 +163,7 @@ pub fn render_opts(
     // depends on the colour mode
     let body = if hue > -1.5 {
         let h = if hue >= 0.0 { hue } else { rng.range(0.0, 360.0) };
-        let (r, g, b) = oklch(if dark { 0.72 } else { 0.62 }, 0.17, h);
+        let (r, g, b) = oklch(if dark { 0.72 } else { 0.62 }, 0.22, h);
         format!("#{r:02x}{g:02x}{b:02x}")
     } else {
         inkc.into()
