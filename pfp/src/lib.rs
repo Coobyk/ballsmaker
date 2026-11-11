@@ -160,7 +160,7 @@ pub fn render_opts(
     // depends on the colour mode
     let body = if hue > -1.5 {
         let h = if hue >= 0.0 { hue } else { rng.range(0.0, 360.0) };
-        let (r, g, b) = hsl(h, 0.72, if dark { 0.62 } else { 0.55 });
+        let (r, g, b) = hsl(h, 0.9, if dark { 0.62 } else { 0.55 });
         format!("#{r:02x}{g:02x}{b:02x}")
     } else {
         inkc.into()
