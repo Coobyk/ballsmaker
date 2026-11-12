@@ -107,7 +107,7 @@ pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
 /// reads as a flower, not a scalloped circle.
 pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     const N: usize = 6;
-    let (rho, pr, f) = (0.78, 0.44, 0.14); // ring radius, petal r, valley r
+    let (rho, pr, f) = (0.68, 0.5, 0.13); // ring radius, petal r, valley r
     let petals: Vec<(f64, f64)> = (0..N)
         .map(|i| {
             let a = tilt - std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::TAU / N as f64;
@@ -133,22 +133,30 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     d + "Z"
 }
 
-/// Water drop — the classic emoji construction: tangent lines from
-/// a tip point down to the body circle, the tip rounded by a small
-/// circle tangent to both lines. One smooth taper, no seam.
+/// Water drop — the classic emoji construction softened: the tip is
+/// a small circle tangent to both side curves, and each side is a
+/// cubic that leaves the tip along the tangent-line direction but
+/// lands on the body circle past the geometric tangent point, so
+/// the silhouette flows tip → side → body with no visible shoulder.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
     let (py, cy, rb, rt): (f64, f64, f64, f64) = (-0.8, 0.28, 0.62, 0.22);
+    let (delta, uh, vh) = (30.0f64.to_radians(), 0.32, 0.45);
     let d = cy - py;
     let (sa, ca) = ((d * d - rb * rb).sqrt() / d, rb / d);
-    let (tx, ty) = (rb * sa, cy - rb * ca); // right tangent point
+    let (tx, ty) = (rb * sa, cy - rb * ca); // natural tangent point
     // tip circle centre sits on the axis where its distance to each
     // tangent line equals rt — distance is ca·(y0 - py)
     let y0 = py + rt / ca;
-    // contact point on the right line: project the centre on it
+    // tip-circle contact on the right tangent line
     let ll = (d * d - rb * rb).sqrt();
     let (ux, uy) = (tx / ll, (ty - py) / ll);
     let s = (y0 - py) * uy;
     let (cx_, cy_) = (ux * s, py + uy * s);
+    // body attach: the tangent angle plus delta (past the tangent
+    // point), so the cubic eases into the circle instead of landing
+    let b = tx.atan2(cy - ty) + delta;
+    let (bx, by) = (rb * b.sin(), cy - rb * b.cos());
+    let t3 = (b.cos(), b.sin());
     // normalize on the real bbox: tip circle top to body bottom
     let (top, bot) = (y0 - rt, cy + rb);
     let ext = ((bot - top) / 2.0).max(rb);
@@ -161,12 +169,21 @@ pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
     };
     let (clx, cly) = p(-cx_, cy_);
     let (crx, cry) = p(cx_, cy_);
-    let (brx, bry) = p(tx, ty);
-    let (blx, bly) = p(-tx, ty);
+    let c1 = p(cx_ + uh * ux, cy_ + uh * uy);
+    let c2 = p(bx - vh * t3.0, by - vh * t3.1);
+    let (brx, bry) = p(bx, by);
+    let (blx, bly) = p(-bx, by);
+    let c3 = p(-bx + vh * t3.0, by - vh * t3.1);
+    let c4 = p(-cx_ - uh * ux, cy_ + uh * uy);
     let (rtk, rbk) = (rt * k, rb * k);
+    let body_large = if b.to_degrees() < 90.0 { 1 } else { 0 };
     format!(
         "M{clx:.1},{cly:.1}A{rtk:.1},{rtk:.1} 0 0 1 {crx:.1},{cry:.1}\
-         L{brx:.1},{bry:.1}A{rbk:.1},{rbk:.1} 0 1 1 {blx:.1},{bly:.1}Z"
+         C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\
+         A{rbk:.1},{rbk:.1} 0 {body_large} 1 {blx:.1},{bly:.1}\
+         C{:.1},{:.1} {:.1},{:.1} {clx:.1},{cly:.1}Z",
+        c1.0, c1.1, c2.0, c2.1, brx, bry,
+        c3.0, c3.1, c4.0, c4.1
     )
 }
 
