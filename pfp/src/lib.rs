@@ -1,6 +1,6 @@
 //! BallsMaker — seeded geometric avatars as SVG. One shape (circle,
 //! square, triangle, pentagon, hexagon, star, capsule, diamond,
-//! heart, cloud, plus) in ink or a seeded colour, on a light or dark
+//! cloud, plus) in ink or a seeded colour, on a light or dark
 //! field, two stadium eye cut-outs. Deterministic per seed.
 
 mod color;
@@ -32,7 +32,7 @@ const EYE_GAP: f64 = 0.11;
 const EYE_W: f64 = 0.065;
 const EYE_H: f64 = 0.16;
 const EYE_Y: f64 = 0.50;
-const N_SHAPES: u64 = 11; // one arm per match branch below
+const N_SHAPES: u64 = 10; // one arm per match branch below
 
 /// Render a BallsMaker avatar at `size`×`size`, return SVG bytes.
 /// Seeded colour, eyes drawn, light field.
@@ -71,8 +71,7 @@ pub fn render_opts(seed: u64, size: u32, fill: Fill, eyes: bool, dark: bool) -> 
         5 => shape::eased(&shape::star(c, r * 1.22, up), t, CORNER_BEND), // star
         6 => shape::capsule(c, r * 1.4, r * 2.2, tilt),
         7 => shape::eased(&shape::ngon(4, c, r * 1.41, tilt), t, CORNER_BEND), // diamond
-        8 => shape::heart(c, r * 1.15, tilt),
-        9 => shape::cloud(c, r * 1.3, tilt),
+        8 => shape::cloud(c, r * 1.3, tilt),
         _ => shape::plus(c, r * 1.15, tilt),
     };
 
@@ -170,34 +169,30 @@ mod tests {
                     "circle"
                 } else if a == 2 {
                     "capsule"
-                } else if a == 3 {
+                } else if a == 4 {
                     "cloud"
                 } else {
                     "plus"
                 }
-            } else if c == 4 {
-                if !d.contains('L') {
-                    "heart"
-                } else {
-                    // square stands axis-aligned, diamond on a point:
-                    // the first point of a diamond's path sits far out
-                    // on x, close to centre on y
-                    let num = |s: &str| -> f64 {
-                        s.chars()
-                            .take_while(|ch| ch.is_ascii_digit() || *ch == '-' || *ch == '.')
-                            .collect::<String>()
-                            .parse()
-                            .unwrap()
-                    };
-                    let (mx, my) = (num(&d[1..]), num(&d[d.find(',').unwrap() + 1..]));
-                    if (mx - 128.0).abs() > (my - 128.0).abs() * 2.0 {
-                        "diamond"
-                    } else {
-                        "square"
-                    }
-                }
             } else if q > 0 {
                 "star"
+            } else if c == 4 {
+                // square stands axis-aligned, diamond on a point:
+                // the first point of a diamond's path sits far out
+                // on x, close to centre on y
+                let num = |s: &str| -> f64 {
+                    s.chars()
+                        .take_while(|ch| ch.is_ascii_digit() || *ch == '-' || *ch == '.')
+                        .collect::<String>()
+                        .parse()
+                        .unwrap()
+                };
+                let (mx, my) = (num(&d[1..]), num(&d[d.find(',').unwrap() + 1..]));
+                if (mx - 128.0).abs() > (my - 128.0).abs() * 2.0 {
+                    "diamond"
+                } else {
+                    "square"
+                }
             } else {
                 match c {
                     3 => "triangle",
@@ -207,7 +202,7 @@ mod tests {
                 }
             });
         }
-        assert_eq!(seen.len(), 11, "{seen:?}");
+        assert_eq!(seen.len(), 10, "{seen:?}");
     }
 
     // Same regression, one level down: the shape draw must cover

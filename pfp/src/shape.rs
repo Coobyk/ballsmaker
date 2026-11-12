@@ -29,55 +29,31 @@ pub(crate) fn star(c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Round heart — a soft dipped notch and a broad rounded bottom
-/// instead of sharp cusps, so it matches the blobby family. `r` is
-/// the desired half-extent.
-pub(crate) fn heart(c: f64, r: f64, tilt: f64) -> String {
-    let k = r / 1.05; // raw curve spans about ±1.05
-    let (cs, sn) = (tilt.cos(), tilt.sin());
-    let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y - 0.05) * k); // bbox centre sits ~0.05 down
-        (c + x * cs - y * sn, c + x * sn + y * cs)
-    };
-    let (m, qc, qe) = (p(-0.18, -0.55), p(0.0, -0.3), p(0.18, -0.55));
-    let mut d = format!("M{:.1},{:.1}Q{:.1},{:.1} {:.1},{:.1}", m.0, m.1, qc.0, qc.1, qe.0, qe.1);
-    for ch in [
-        (0.45, -0.95), (0.95, -1.0), (1.08, -0.3),
-        (1.15, 0.2), (0.6, 1.04), (0.0, 1.04),
-        (-0.6, 1.04), (-1.15, 0.2), (-1.08, -0.3),
-        (-0.95, -1.0), (-0.45, -0.95), (-0.18, -0.55),
-    ]
-    .chunks(3)
-    {
-        let (a, b, e) = (p(ch[0].0, ch[0].1), p(ch[1].0, ch[1].1), p(ch[2].0, ch[2].1));
-        d += &format!("C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}", a.0, a.1, b.0, b.1, e.0, e.1);
-    }
-    d + "Z"
-}
-
-/// Cloud — a flat baseline with three overlapping circle bumps on
+/// Cloud — a flat baseline with four overlapping circle bumps on
 /// top. The side bumps sit tangent to the baseline so the bottom
-/// corners stay smooth; where bumps intersect, the arc switch forms
-/// the crease between them.
+/// corners stay smooth; deep overlaps keep the joins between bumps
+/// as soft creases rather than dents.
 pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
-    let k = r / 0.955; // raw outline spans about ±0.955
+    let k = r; // raw outline spans ±1.0
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y + 0.15) * k); // bbox centre is ~0.15 up
+        let (x, y) = (x * k, (y + 0.085) * k); // bbox centre is ~0.085 up
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    // uneven bumps for character: left (-0.55,0.14) r .38, middle
-    // (0,-0.2) r .62, right (0.58,0.12) r .40 — baseline y .52
-    // tangent to both side bumps
-    let (bl, br) = (p(-0.55, 0.52), p(0.58, 0.52));
-    let (ir, il) = (p(0.615, -0.279), p(-0.619, -0.233));
-    let (rr, mr, lr) = (0.40 * k, 0.62 * k, 0.38 * k);
+    // bumps: (-0.62,0.14) r .38, (-0.22,-0.14) r .55, (0.3,-0.12)
+    // r .48, (0.62,0.14) r .38 — baseline y .52 tangent to the
+    // two outer bumps; points below are the upper circle–circle
+    // intersections where the outline switches bumps
+    let (bl, br) = (p(-0.62, 0.52), p(0.62, 0.52));
+    let (i1, i2, i3) = (p(0.772, -0.209), p(0.126, -0.567), p(-0.766, -0.211));
+    let (r4, r3, r2, r1) = (0.38 * k, 0.48 * k, 0.55 * k, 0.38 * k);
     format!(
         "M{:.1},{:.1}L{:.1},{:.1}\
-         A{rr:.1},{rr:.1} 0 0 0 {:.1},{:.1}\
-         A{mr:.1},{mr:.1} 0 0 0 {:.1},{:.1}\
-         A{lr:.1},{lr:.1} 0 0 0 {:.1},{:.1}Z",
-        bl.0, bl.1, br.0, br.1, ir.0, ir.1, il.0, il.1, bl.0, bl.1
+         A{r4:.1},{r4:.1} 0 0 0 {:.1},{:.1}\
+         A{r3:.1},{r3:.1} 0 0 0 {:.1},{:.1}\
+         A{r2:.1},{r2:.1} 0 0 0 {:.1},{:.1}\
+         A{r1:.1},{r1:.1} 0 0 0 {:.1},{:.1}Z",
+        bl.0, bl.1, br.0, br.1, i1.0, i1.1, i2.0, i2.1, i3.0, i3.1, bl.0, bl.1
     )
 }
 
@@ -85,7 +61,7 @@ pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
 /// scooped inner corners, generated per quadrant around the centre.
 /// Fat arms + square tips keep it reading as a cross, not a clover.
 pub(crate) fn plus(c: f64, r: f64, tilt: f64) -> String {
-    let (a, rt, q) = (0.4, 0.17, 0.2); // arm half-width, tip radius, inner scoop
+    let (a, rt, q) = (0.4, 0.24, 0.3); // arm half-width, tip radius, inner scoop
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
         let (x, y) = (x * r, y * r);
