@@ -175,8 +175,6 @@ mod tests {
                 } else {
                     "plus"
                 }
-            } else if q > 0 {
-                "star"
             } else if c == 4 {
                 if !d.contains('L') {
                     "heart"
@@ -198,6 +196,8 @@ mod tests {
                         "square"
                     }
                 }
+            } else if q > 0 {
+                "star"
             } else {
                 match c {
                     3 => "triangle",

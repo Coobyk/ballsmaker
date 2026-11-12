@@ -29,23 +29,23 @@ pub(crate) fn star(c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Smooth heart — four cubics: notch → left lobe → bottom point →
-/// right lobe → notch. Mirrored control points keep it symmetric
-/// under tilt. `r` is the desired half-extent.
+/// Round heart — a soft dipped notch and a broad rounded bottom
+/// instead of sharp cusps, so it matches the blobby family. `r` is
+/// the desired half-extent.
 pub(crate) fn heart(c: f64, r: f64, tilt: f64) -> String {
     let k = r / 1.05; // raw curve spans about ±1.05
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y + 0.02) * k);
+        let (x, y) = (x * k, (y - 0.05) * k); // bbox centre sits ~0.05 down
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    let (sx, sy) = p(0.0, -0.45);
-    let mut d = format!("M{sx:.1},{sy:.1}");
+    let (m, qc, qe) = (p(-0.18, -0.55), p(0.0, -0.3), p(0.18, -0.55));
+    let mut d = format!("M{:.1},{:.1}Q{:.1},{:.1} {:.1},{:.1}", m.0, m.1, qc.0, qc.1, qe.0, qe.1);
     for ch in [
-        (-0.55, -1.02), (-1.08, -0.78), (-1.0, -0.15),
-        (-0.95, 0.5), (-0.55, 0.82), (0.0, 1.0),
-        (0.55, 0.82), (0.95, 0.5), (1.0, -0.15),
-        (1.08, -0.78), (0.55, -1.02), (0.0, -0.45),
+        (0.45, -0.95), (0.95, -1.0), (1.08, -0.3),
+        (1.15, 0.2), (0.6, 1.04), (0.0, 1.04),
+        (-0.6, 1.04), (-1.15, 0.2), (-1.08, -0.3),
+        (-0.95, -1.0), (-0.45, -0.95), (-0.18, -0.55),
     ]
     .chunks(3)
     {
@@ -60,17 +60,18 @@ pub(crate) fn heart(c: f64, r: f64, tilt: f64) -> String {
 /// corners stay smooth; where bumps intersect, the arc switch forms
 /// the crease between them.
 pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
-    let k = r / 0.97; // raw outline spans about ±0.97
+    let k = r / 0.955; // raw outline spans about ±0.955
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y + 0.12) * k); // bbox centre is ~0.12 up
+        let (x, y) = (x * k, (y + 0.15) * k); // bbox centre is ~0.15 up
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    // bump circles: left (-0.52,0.08) r .44, middle (0,-0.18) r .58,
-    // right (0.55,0.10) r .42 — baseline y .52 tangent to the sides
-    let (bl, br) = (p(-0.52, 0.52), p(0.55, 0.52));
-    let (ir, il) = (p(0.563, -0.32), p(-0.552, -0.359));
-    let (rr, mr, lr) = (0.42 * k, 0.58 * k, 0.44 * k);
+    // uneven bumps for character: left (-0.55,0.14) r .38, middle
+    // (0,-0.2) r .62, right (0.58,0.12) r .40 — baseline y .52
+    // tangent to both side bumps
+    let (bl, br) = (p(-0.55, 0.52), p(0.58, 0.52));
+    let (ir, il) = (p(0.615, -0.279), p(-0.619, -0.233));
+    let (rr, mr, lr) = (0.40 * k, 0.62 * k, 0.38 * k);
     format!(
         "M{:.1},{:.1}L{:.1},{:.1}\
          A{rr:.1},{rr:.1} 0 0 0 {:.1},{:.1}\
@@ -80,16 +81,17 @@ pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
     )
 }
 
-/// Chunky plus — semicircle arm caps and scooped inner corners,
-/// generated per quadrant around the centre.
+/// Chunky plus — flat arm tips with a circular corner radius and
+/// scooped inner corners, generated per quadrant around the centre.
+/// Fat arms + square tips keep it reading as a cross, not a clover.
 pub(crate) fn plus(c: f64, r: f64, tilt: f64) -> String {
-    let (a, q) = (0.33, 0.26); // arm half-width, inner-corner scoop
+    let (a, rt, q) = (0.4, 0.17, 0.2); // arm half-width, tip radius, inner scoop
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
         let (x, y) = (x * r, y * r);
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    let (ar, mut d) = (a * r, String::new());
+    let (kr, mut d) = (rt * r, String::new());
     for k in 0..4 {
         // local frame: the arm points up (-y); rotate per quadrant
         let rc = |x: f64, y: f64| match k {
@@ -98,16 +100,17 @@ pub(crate) fn plus(c: f64, r: f64, tilt: f64) -> String {
             2 => p(-x, -y),
             _ => p(y, -x),
         };
-        let (cs_, ce) = (rc(-a, a - 1.0), rc(a, a - 1.0));
-        let (ee, sc, se) = (rc(a, q - a), rc(a, -a), rc(a + q, -a));
-        let ge = rc(1.0 - a, -a);
+        let (te, c1) = (rc(a - rt, -1.0), rc(a, rt - 1.0));
+        let (se, sc, qe) = (rc(a, -a - q), rc(a, -a), rc(a + q, -a));
+        let (ge, c2) = (rc(1.0 - rt, -a), rc(1.0, rt - a));
         if k == 0 {
-            d += &format!("M{:.1},{:.1}", cs_.0, cs_.1);
+            let m = rc(rt - a, -1.0);
+            d += &format!("M{:.1},{:.1}", m.0, m.1);
         }
         d += &format!(
-            "A{ar:.1},{ar:.1} 0 0 1 {:.1},{:.1}L{:.1},{:.1}\
-             Q{:.1},{:.1} {:.1},{:.1}L{:.1},{:.1}",
-            ce.0, ce.1, ee.0, ee.1, sc.0, sc.1, se.0, se.1, ge.0, ge.1
+            "L{:.1},{:.1}A{kr:.1},{kr:.1} 0 0 1 {:.1},{:.1}L{:.1},{:.1}\
+             Q{:.1},{:.1} {:.1},{:.1}L{:.1},{:.1}A{kr:.1},{kr:.1} 0 0 1 {:.1},{:.1}",
+            te.0, te.1, c1.0, c1.1, se.0, se.1, sc.0, sc.1, qe.0, qe.1, ge.0, ge.1, c2.0, c2.1
         );
     }
     d + "Z"
