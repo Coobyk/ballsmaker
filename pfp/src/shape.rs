@@ -133,57 +133,38 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     d + "Z"
 }
 
-/// Water drop — the classic emoji construction softened: the tip is
-/// a small circle tangent to both side curves, and each side is a
-/// cubic that leaves the tip along the tangent-line direction but
-/// lands on the body circle past the geometric tangent point, so
-/// the silhouette flows tip → side → body with no visible shoulder.
+/// Water drop — two mirrored cubics meeting at a soft point up
+/// top, each tangent to the body circle below. One continuous
+/// curve per side, so the silhouette flows tip → side → body with
+/// nothing to pinch at. `flat` is the tip handle's x offset —
+/// bigger means a blunter, rounder apex.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
-    let (py, cy, rb, rt): (f64, f64, f64, f64) = (-0.85, 0.26, 0.62, 0.12);
-    let (delta, uh, vh) = (30.0f64.to_radians(), 0.3, 0.42);
-    let d = cy - py;
-    let (sa, ca) = ((d * d - rb * rb).sqrt() / d, rb / d);
-    let (tx, ty) = (rb * sa, cy - rb * ca); // natural tangent point
-    // tip circle centre sits on the axis where its distance to each
-    // tangent line equals rt — distance is ca·(y0 - py)
-    let y0 = py + rt / ca;
-    // tip-circle contact on the right tangent line
-    let ll = (d * d - rb * rb).sqrt();
-    let (ux, uy) = (tx / ll, (ty - py) / ll);
-    let s = (y0 - py) * uy;
-    let (cx_, cy_) = (ux * s, py + uy * s);
-    // body attach: the tangent angle plus delta (past the tangent
-    // point), so the cubic eases into the circle instead of landing
-    let b = tx.atan2(cy - ty) + delta;
+    let (py, cy, rb): (f64, f64, f64) = (-0.88, 0.3, 0.6); // tip y, body
+    let (u, v, flat) = (0.4, 0.45, 0.3); // side handles, tip bluntness
+    let b = 72.0f64.to_radians(); // body attach angle from top
     let (bx, by) = (rb * b.sin(), cy - rb * b.cos());
     let t3 = (b.cos(), b.sin());
-    // normalize on the real bbox: tip circle top to body bottom
-    let (top, bot) = (y0 - rt, cy + rb);
-    let ext = ((bot - top) / 2.0).max(rb);
-    let off = (top + bot) / 2.0;
-    let k = r / ext;
+    let k = r / 0.89; // raw extent: tip -0.88, bottom 0.90
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y - off) * k);
+        let (x, y) = (x * k, (y - 0.01) * k);
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    let (clx, cly) = p(-cx_, cy_);
-    let (crx, cry) = p(cx_, cy_);
-    let c1 = p(cx_ + uh * ux, cy_ + uh * uy);
-    let c2 = p(bx - vh * t3.0, by - vh * t3.1);
+    let tip = p(0.0, py);
+    let c1 = p(flat, py + u);
+    let c2 = p(bx - v * t3.0, by - v * t3.1);
     let (brx, bry) = p(bx, by);
     let (blx, bly) = p(-bx, by);
-    let c3 = p(-bx + vh * t3.0, by - vh * t3.1);
-    let c4 = p(-cx_ - uh * ux, cy_ + uh * uy);
-    let (rtk, rbk) = (rt * k, rb * k);
-    let body_large = if b.to_degrees() < 90.0 { 1 } else { 0 };
+    let c3 = p(-bx + v * t3.0, by - v * t3.1);
+    let c4 = p(-flat, py + u);
+    let rbk = rb * k;
     format!(
-        "M{clx:.1},{cly:.1}A{rtk:.1},{rtk:.1} 0 0 1 {crx:.1},{cry:.1}\
-         C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\
-         A{rbk:.1},{rbk:.1} 0 {body_large} 1 {blx:.1},{bly:.1}\
-         C{:.1},{:.1} {:.1},{:.1} {clx:.1},{cly:.1}Z",
+        "M{:.1},{:.1}C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\
+         A{rbk:.1},{rbk:.1} 0 1 1 {blx:.1},{bly:.1}\
+         C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}Z",
+        tip.0, tip.1,
         c1.0, c1.1, c2.0, c2.1, brx, bry,
-        c3.0, c3.1, c4.0, c4.1
+        c3.0, c3.1, c4.0, c4.1, tip.0, tip.1
     )
 }
 
