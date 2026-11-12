@@ -29,65 +29,65 @@ pub(crate) fn star(c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// Cloud — a flat baseline with four overlapping circle bumps on
-/// top. The side bumps sit tangent to the baseline so the bottom
-/// corners stay smooth; deep overlaps keep the joins between bumps
-/// as soft creases rather than dents.
-pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
-    let k = r; // raw outline spans ±1.0
-    let (cs, sn) = (tilt.cos(), tilt.sin());
-    let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y + 0.085) * k); // bbox centre is ~0.085 up
-        (c + x * cs - y * sn, c + x * sn + y * cs)
+/// Tangent points where a fillet circle of radius `f` touches two
+/// bump circles — the fillet sits in the valley above them, tangent
+/// externally to both, so the outline dips smoothly between bumps
+/// instead of creasing at their intersection.
+fn valley(c1: (f64, f64), r1: f64, c2: (f64, f64), r2: f64, f: f64) -> ((f64, f64), (f64, f64)) {
+    let (dx, dy) = (c2.0 - c1.0, c2.1 - c1.1);
+    let d = dx.hypot(dy);
+    let a = ((r1 + f).powi(2) - (r2 + f).powi(2) + d * d) / (2.0 * d);
+    let h = ((r1 + f).powi(2) - a * a).sqrt();
+    let (ux, uy) = (dx / d, dy / d);
+    let (px, py) = (c1.0 + a * ux, c1.1 + a * uy);
+    // fillet centre is one of two intersections of circles (c1,r1+f)
+    // and (c2,r2+f) — take the upper one (the valley)
+    let (v1, v2) = ((px - h * uy, py + h * ux), (px + h * uy, py - h * ux));
+    let v = if v1.1 < v2.1 { v1 } else { v2 };
+    let t = |cc: (f64, f64), rr: f64| {
+        (cc.0 + (v.0 - cc.0) * rr / (rr + f), cc.1 + (v.1 - cc.1) * rr / (rr + f))
     };
-    // bumps: (-0.62,0.14) r .38, (-0.22,-0.14) r .55, (0.3,-0.12)
-    // r .48, (0.62,0.14) r .38 — baseline y .52 tangent to the
-    // two outer bumps; points below are the upper circle–circle
-    // intersections where the outline switches bumps
-    let (bl, br) = (p(-0.62, 0.52), p(0.62, 0.52));
-    let (i1, i2, i3) = (p(0.772, -0.209), p(0.126, -0.567), p(-0.766, -0.211));
-    let (r4, r3, r2, r1) = (0.38 * k, 0.48 * k, 0.55 * k, 0.38 * k);
-    format!(
-        "M{:.1},{:.1}L{:.1},{:.1}\
-         A{r4:.1},{r4:.1} 0 0 0 {:.1},{:.1}\
-         A{r3:.1},{r3:.1} 0 0 0 {:.1},{:.1}\
-         A{r2:.1},{r2:.1} 0 0 0 {:.1},{:.1}\
-         A{r1:.1},{r1:.1} 0 0 0 {:.1},{:.1}Z",
-        bl.0, bl.1, br.0, br.1, i1.0, i1.1, i2.0, i2.1, i3.0, i3.1, bl.0, bl.1
-    )
+    (t(c1, r1), t(c2, r2))
 }
 
-/// Chunky plus — flat arm tips with a circular corner radius and
-/// scooped inner corners, generated per quadrant around the centre.
-/// Fat arms + square tips keep it reading as a cross, not a clover.
-pub(crate) fn plus(c: f64, r: f64, tilt: f64) -> String {
-    let (a, rt, q) = (0.4, 0.24, 0.3); // arm half-width, tip radius, inner scoop
+/// Cloud — a flat baseline with four bumps on top, joined by
+/// concave fillet arcs so every transition stays smooth. The two
+/// outer bumps sit tangent to the baseline.
+pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
+    let bumps = [
+        ((-0.6, 0.12), 0.4),
+        ((-0.22, -0.25), 0.62),
+        ((0.3, -0.2), 0.58),
+        ((0.62, 0.12), 0.4),
+    ];
+    let (f, base) = (0.18, 0.52); // valley radius, baseline y
+    let k = r / 1.02; // raw outline spans about ±1.02
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * r, y * r);
+        let (x, y) = (x * k, (y + 0.17) * k); // bbox centre is ~0.17 up
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    let (kr, mut d) = (rt * r, String::new());
-    for k in 0..4 {
-        // local frame: the arm points up (-y); rotate per quadrant
-        let rc = |x: f64, y: f64| match k {
-            0 => p(x, y),
-            1 => p(-y, x),
-            2 => p(-x, -y),
-            _ => p(y, -x),
+    // (t on left bump, t on right bump) per gap between neighbours
+    let joins: Vec<_> = bumps
+        .windows(2)
+        .map(|w| valley(w[0].0, w[0].1, w[1].0, w[1].1, f))
+        .collect();
+    let (bl, br) = (p(bumps[0].0 .0, base), p(bumps[3].0 .0, base));
+    let (fk, mut d) = (f * k, format!("M{:.1},{:.1}L{:.1},{:.1}", bl.0, bl.1, br.0, br.1));
+    // over the top, right to left: bump arc, then fillet into the
+    // next valley
+    for i in (0..4).rev() {
+        let brk = bumps[i].1 * k;
+        let to = if i == 0 {
+            bl
+        } else {
+            p(joins[i - 1].1 .0, joins[i - 1].1 .1)
         };
-        let (te, c1) = (rc(a - rt, -1.0), rc(a, rt - 1.0));
-        let (se, sc, qe) = (rc(a, -a - q), rc(a, -a), rc(a + q, -a));
-        let (ge, c2) = (rc(1.0 - rt, -a), rc(1.0, rt - a));
-        if k == 0 {
-            let m = rc(rt - a, -1.0);
-            d += &format!("M{:.1},{:.1}", m.0, m.1);
+        d += &format!("A{brk:.1},{brk:.1} 0 0 0 {:.1},{:.1}", to.0, to.1);
+        if i > 0 {
+            let t = p(joins[i - 1].0 .0, joins[i - 1].0 .1);
+            d += &format!("A{fk:.1},{fk:.1} 0 0 1 {:.1},{:.1}", t.0, t.1);
         }
-        d += &format!(
-            "L{:.1},{:.1}A{kr:.1},{kr:.1} 0 0 1 {:.1},{:.1}L{:.1},{:.1}\
-             Q{:.1},{:.1} {:.1},{:.1}L{:.1},{:.1}A{kr:.1},{kr:.1} 0 0 1 {:.1},{:.1}",
-            te.0, te.1, c1.0, c1.1, se.0, se.1, sc.0, sc.1, qe.0, qe.1, ge.0, ge.1, c2.0, c2.1
-        );
     }
     d + "Z"
 }
