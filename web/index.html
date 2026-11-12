@@ -190,11 +190,24 @@ let dark = prefersDark.matches;
 // repaint a cell's avatar + eyes for the current hue/theme. The
 // SVG carries its eye geometry in data-eye-* so the DOM eyes stay
 // in sync with baked ones automatically.
+function renderSvg(seed, hue, eyes) {
+  const ptr = wasm.pfp_render(BigInt(seed), SIZE, hue, eyes ? 1 : 0, dark ? 1 : 0);
+  return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, wasm.pfp_len()));
+}
+
+function download(url, name) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
 function paint(cell) {
   const seed = cell.dataset.seed;
   const hue = parseFloat(document.getElementById("hue").value);
-  const ptr = wasm.pfp_render(BigInt(seed), SIZE, hue, 0, dark ? 1 : 0);
-  const text = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, wasm.pfp_len()));
+  const text = renderSvg(seed, hue, false);
   const img = cell.querySelector("img");
   if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
   img.src = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
@@ -226,21 +239,32 @@ function render(seed) {
   cell.innerHTML = `<div class="frame"><img alt="seed ${seed}" />
     <div class="eyes ${emo}"><i class="eye l"></i><i class="eye r"></i></div></div>
     <div class="seed">seed ${seed}</div>
-    <button><svg class="ic"><use href="#i-download"/></svg> download</button>`;
+    <button class="dl-png"><svg class="ic"><use href="#i-download"/></svg> png</button>
+    <button class="dl-svg"><svg class="ic"><use href="#i-download"/></svg> svg</button>`;
   paint(cell);
   const dl = -Math.random() * BLINK_PERIOD_S;
   cell.querySelectorAll(".eye").forEach(e => e.style.animationDelay = dl + "s");
-  cell.querySelector("button").onclick = () => {
-    // bake the eyes back in for the download
+  // downloads bake the eyes back in
+  cell.querySelector(".dl-svg").onclick = () => {
     const hue = parseFloat(document.getElementById("hue").value);
-    const p2 = wasm.pfp_render(BigInt(seed) & 0xffffffffffffffffn, 512, hue, 1, dark ? 1 : 0);
-    const b = new Uint8Array(wasm.memory.buffer, p2, wasm.pfp_len()).slice();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([b], { type: "image/svg+xml" }));
-    a.download = `ballsmaker-${seed}.svg`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    const text = renderSvg(seed, hue, true);
+    download(URL.createObjectURL(new Blob([text], { type: "image/svg+xml" })),
+             `ballsmaker-${seed}.svg`);
+  };
+  cell.querySelector(".dl-png").onclick = () => {
+    const hue = parseFloat(document.getElementById("hue").value);
+    const text = renderSvg(seed, hue, true);
+    const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement("canvas");
+      cv.width = cv.height = SIZE;
+      cv.getContext("2d").drawImage(img, 0, 0, SIZE, SIZE);
+      URL.revokeObjectURL(url);
+      cv.toBlob(b => download(URL.createObjectURL(b), `ballsmaker-${seed}.png`),
+                "image/png");
+    };
+    img.src = url;
   };
   grid.prepend(cell);
 }
