@@ -139,7 +139,7 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
 /// lands on the body circle past the geometric tangent point, so
 /// the silhouette flows tip → side → body with no visible shoulder.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
-    let (py, cy, rb, rt): (f64, f64, f64, f64) = (-0.85, 0.26, 0.62, 0.07);
+    let (py, cy, rb, rt): (f64, f64, f64, f64) = (-0.85, 0.26, 0.62, 0.12);
     let (delta, uh, vh) = (30.0f64.to_radians(), 0.3, 0.42);
     let d = cy - py;
     let (sa, ca) = ((d * d - rb * rb).sqrt() / d, rb / d);
