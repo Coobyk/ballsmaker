@@ -133,30 +133,29 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     d + "Z"
 }
 
-/// Water drop — two mirrored cubics meeting at a soft point up
-/// top, each tangent to the body circle below. One continuous
-/// curve per side, so the silhouette flows tip → side → body with
-/// nothing to pinch at. `flat` is the tip handle's x offset —
-/// bigger means a blunter, rounder apex.
+/// Water drop — two mirrored cubics from the apex down to tangent
+/// points on the body circle. The apex handles are horizontal, so
+/// both sides meet with a shared tangent at the top: one smooth
+/// dome, no cusp, no pinch. `flat` sets dome width.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
-    let (py, cy, rb): (f64, f64, f64) = (-0.88, 0.3, 0.6); // tip y, body
-    let (u, v, flat) = (0.4, 0.45, 0.3); // side handles, tip bluntness
+    let (py, cy, rb): (f64, f64, f64) = (-0.82, 0.3, 0.6); // apex y, body
+    let (v, flat) = (0.45, 0.3); // body handle, dome width
     let b = 72.0f64.to_radians(); // body attach angle from top
     let (bx, by) = (rb * b.sin(), cy - rb * b.cos());
     let t3 = (b.cos(), b.sin());
-    let k = r / 0.89; // raw extent: tip -0.88, bottom 0.90
+    let k = r / 0.86; // raw extent: apex -0.82, bottom 0.90
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y - 0.01) * k);
+        let (x, y) = (x * k, (y - 0.04) * k);
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
     let tip = p(0.0, py);
-    let c1 = p(flat, py + u);
+    let c1 = p(flat, py);
     let c2 = p(bx - v * t3.0, by - v * t3.1);
     let (brx, bry) = p(bx, by);
     let (blx, bly) = p(-bx, by);
     let c3 = p(-bx + v * t3.0, by - v * t3.1);
-    let c4 = p(-flat, py + u);
+    let c4 = p(-flat, py);
     let rbk = rb * k;
     format!(
         "M{:.1},{:.1}C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\
