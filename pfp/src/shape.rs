@@ -107,7 +107,7 @@ pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
 /// reads as a flower, not a scalloped circle.
 pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     const N: usize = 6;
-    let (rho, pr, f) = (0.68, 0.5, 0.13); // ring radius, petal r, valley r
+    let (rho, pr, f) = (0.68, 0.5, 0.28); // ring radius, petal r, valley r
     let petals: Vec<(f64, f64)> = (0..N)
         .map(|i| {
             let a = tilt - std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::TAU / N as f64;
@@ -139,8 +139,8 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
 /// lands on the body circle past the geometric tangent point, so
 /// the silhouette flows tip → side → body with no visible shoulder.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
-    let (py, cy, rb, rt): (f64, f64, f64, f64) = (-0.8, 0.28, 0.62, 0.22);
-    let (delta, uh, vh) = (30.0f64.to_radians(), 0.32, 0.45);
+    let (py, cy, rb, rt): (f64, f64, f64, f64) = (-0.85, 0.26, 0.62, 0.07);
+    let (delta, uh, vh) = (30.0f64.to_radians(), 0.3, 0.42);
     let d = cy - py;
     let (sa, ca) = ((d * d - rb * rb).sqrt() / d, rb / d);
     let (tx, ty) = (rb * sa, cy - rb * ca); // natural tangent point
