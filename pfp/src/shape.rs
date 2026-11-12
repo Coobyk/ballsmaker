@@ -29,11 +29,37 @@ pub(crate) fn star(c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
+/// Recenter a vertex loop on its bounding-box centre, scale it to
+/// radius `r`, rotate `rot` and place it at (c,c).
+fn normalize(pts: &[(f64, f64)], c: f64, r: f64, rot: f64) -> Vec<(f64, f64)> {
+    let (mut min, mut max) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for p in pts {
+        min = (min.0.min(p.0), min.1.min(p.1));
+        max = (max.0.max(p.0), max.1.max(p.1));
+    }
+    let (cx, cy) = ((min.0 + max.0) / 2.0, (min.1 + max.1) / 2.0);
+    let k = r / ((max.0 - min.0) / 2.0).max((max.1 - min.1) / 2.0);
+    let (cs, sn) = (rot.cos(), rot.sin());
+    pts.iter()
+        .map(|&(x, y)| {
+            let (x, y) = ((x - cx) * k, (y - cy) * k);
+            (c + x * cs - y * sn, c + x * sn + y * cs)
+        })
+        .collect()
+}
+
 /// Tangent points where a fillet circle of radius `f` touches two
-/// bump circles — the fillet sits in the valley above them, tangent
-/// externally to both, so the outline dips smoothly between bumps
-/// instead of creasing at their intersection.
-fn valley(c1: (f64, f64), r1: f64, c2: (f64, f64), r2: f64, f: f64) -> ((f64, f64), (f64, f64)) {
+/// bump circles — the fillet sits on the far side of the pair from
+/// `inward` (a point inside the shape), tangent externally to both,
+/// so the outline dips smoothly between bumps instead of creasing.
+fn valley(
+    c1: (f64, f64),
+    r1: f64,
+    c2: (f64, f64),
+    r2: f64,
+    f: f64,
+    inward: (f64, f64),
+) -> ((f64, f64), (f64, f64)) {
     let (dx, dy) = (c2.0 - c1.0, c2.1 - c1.1);
     let d = dx.hypot(dy);
     let a = ((r1 + f).powi(2) - (r2 + f).powi(2) + d * d) / (2.0 * d);
@@ -41,9 +67,11 @@ fn valley(c1: (f64, f64), r1: f64, c2: (f64, f64), r2: f64, f: f64) -> ((f64, f6
     let (ux, uy) = (dx / d, dy / d);
     let (px, py) = (c1.0 + a * ux, c1.1 + a * uy);
     // fillet centre is one of two intersections of circles (c1,r1+f)
-    // and (c2,r2+f) — take the upper one (the valley)
+    // and (c2,r2+f) — take the one farther from the shape interior
     let (v1, v2) = ((px - h * uy, py + h * ux), (px + h * uy, py - h * ux));
-    let v = if v1.1 < v2.1 { v1 } else { v2 };
+    let d1 = (v1.0 - inward.0).hypot(v1.1 - inward.1);
+    let d2 = (v2.0 - inward.0).hypot(v2.1 - inward.1);
+    let v = if d1 > d2 { v1 } else { v2 };
     let t = |cc: (f64, f64), rr: f64| {
         (cc.0 + (v.0 - cc.0) * rr / (rr + f), cc.1 + (v.1 - cc.1) * rr / (rr + f))
     };
@@ -70,7 +98,7 @@ pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
     // (t on left bump, t on right bump) per gap between neighbours
     let joins: Vec<_> = bumps
         .windows(2)
-        .map(|w| valley(w[0].0, w[0].1, w[1].0, w[1].1, f))
+        .map(|w| valley(w[0].0, w[0].1, w[1].0, w[1].1, f, (0.0, base)))
         .collect();
     let (bl, br) = (p(bumps[0].0 .0, base), p(bumps[3].0 .0, base));
     let (fk, mut d) = (f * k, format!("M{:.1},{:.1}L{:.1},{:.1}", bl.0, bl.1, br.0, br.1));
@@ -90,6 +118,96 @@ pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
         }
     }
     d + "Z"
+}
+
+/// Daisy — `n` circle petals on a ring, joined by the same concave
+/// fillets the cloud uses. Petals overlap enough to cover the
+/// centre. Tilt falls out of the petal placement directly.
+pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
+    const N: usize = 6;
+    let (rho, pr, f) = (0.52, 0.5, 0.12); // ring radius, petal r, valley r
+    let petals: Vec<(f64, f64)> = (0..N)
+        .map(|i| {
+            let a = tilt + i as f64 * std::f64::consts::TAU / N as f64;
+            (rho * a.cos(), rho * a.sin())
+        })
+        .collect();
+    let joins: Vec<_> = (0..N)
+        .map(|i| valley(petals[i], pr, petals[(i + 1) % N], pr, f, (0.0, 0.0)))
+        .collect();
+    let k = r / 1.02; // raw extent is the ring plus a petal
+    let p = |x: f64, y: f64| (c + x * k, c + y * k);
+    let (prk, fk) = (pr * k, f * k);
+    let m = p(joins[N - 1].1 .0, joins[N - 1].1 .1);
+    let mut d = format!("M{:.1},{:.1}", m.0, m.1);
+    for j in joins.iter().take(N) {
+        let (t, e) = (p(j.1 .0, j.1 .1), p(j.0 .0, j.0 .1));
+        d += &format!(
+            "A{prk:.1},{prk:.1} 0 0 1 {:.1},{:.1}\
+             A{fk:.1},{fk:.1} 0 0 0 {:.1},{:.1}",
+            e.0, e.1, t.0, t.1
+        );
+    }
+    d + "Z"
+}
+
+/// Ghost — semicircle head, straight sides, three scalloped hem
+/// dips along the bottom. `r` is the desired half-extent.
+pub(crate) fn ghost(c: f64, r: f64, tilt: f64) -> String {
+    let (a, sy, by) = (0.7, -0.15, 0.52); // half-width, shoulder y, hem y
+    let k = r / 0.85; // raw height: head top -0.85, feet 0.52
+    let (cs, sn) = (tilt.cos(), tilt.sin());
+    let p = |x: f64, y: f64| {
+        let (x, y) = (x * k, (y + 0.165) * k); // bbox centre ~0.165 up
+        (c + x * cs - y * sn, c + x * sn + y * cs)
+    };
+    let (bl, br) = (p(-a, by), p(a, by));
+    let (sl, sr) = (p(-a, sy), p(a, sy));
+    let (tr, hr) = (a * k, a / 3.0 * k); // head arc, hem scoop
+    let (h1, h2) = (p(a / 3.0, by), p(-a / 3.0, by));
+    format!(
+        "M{:.1},{:.1}L{:.1},{:.1}\
+         A{tr:.1},{tr:.1} 0 0 1 {:.1},{:.1}L{:.1},{:.1}\
+         A{hr:.1},{hr:.1} 0 0 0 {:.1},{:.1}\
+         A{hr:.1},{hr:.1} 0 0 0 {:.1},{:.1}\
+         A{hr:.1},{hr:.1} 0 0 0 {:.1},{:.1}Z",
+        bl.0, bl.1, sl.0, sl.1, sr.0, sr.1, br.0, br.1,
+        h1.0, h1.1, h2.0, h2.1, bl.0, bl.1
+    )
+}
+
+/// Water drop — circle bottom, tangent sides meeting at a soft
+/// quadratic tip. `r` is the desired half-extent.
+pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
+    // body circle (0,0.15) r .65, apex (0,-0.95); tip cap endpoints
+    // (±0.12,-0.786) sit on the apex→tangent lines so the cap's
+    // control at the apex keeps the sides tangent-smooth
+    let k = r / 0.89;
+    let (cs, sn) = (tilt.cos(), tilt.sin());
+    let p = |x: f64, y: f64| {
+        let (x, y) = (x * k, (y + 0.085) * k); // bbox centre ~0.085 up
+        (c + x * cs - y * sn, c + x * sn + y * cs)
+    };
+    let (tl, tc, tr) = (p(-0.12, -0.786), p(0.0, -0.95), p(0.12, -0.786));
+    let (t1, t2) = (p(0.525, -0.235), p(-0.525, -0.235));
+    let br = 0.65 * k;
+    format!(
+        "M{:.1},{:.1}Q{:.1},{:.1} {:.1},{:.1}L{:.1},{:.1}\
+         A{br:.1},{br:.1} 0 1 1 {:.1},{:.1}L{:.1},{:.1}Z",
+        tl.0, tl.1, tc.0, tc.1, tr.0, tr.1, t1.0, t1.1, t2.0, t2.1, tl.0, tl.1
+    )
+}
+
+/// Speech bubble — rounded square with a little tail dipping
+/// down-left, as a vertex loop for `eased`.
+pub(crate) fn bubble(c: f64, r: f64, tilt: f64) -> Vec<(f64, f64)> {
+    let (a, b) = (0.8, 0.6);
+    let pts = [
+        (-a, -b), (a, -b), (a, b),
+        (0.25, b), (-0.3, b + 0.3), (-0.05, b),
+        (-a, b),
+    ];
+    normalize(&pts, c, r, tilt)
 }
 
 /// Stadium outline — two straights joined by two true semicircle
