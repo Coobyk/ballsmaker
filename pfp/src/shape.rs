@@ -133,29 +133,35 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     d + "Z"
 }
 
-/// Water drop — two mirrored cubics from the apex down to tangent
-/// points on the body circle. The apex handles are horizontal, so
-/// both sides meet with a shared tangent at the top: one smooth
-/// dome, no cusp, no pinch. `flat` sets dome width.
+/// Water drop — classic droplet: an apex point, sides that follow
+/// the tangent-line direction down to cubics easing into the body
+/// circle. `flat` blunts the apex slightly; `delta` moves the
+/// body-attach past the geometric tangent point so the blend is
+/// invisible.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
-    let (py, cy, rb): (f64, f64, f64) = (-0.82, 0.3, 0.6); // apex y, body
-    let (v, flat) = (0.45, 0.3); // body handle, dome width
-    let b = 72.0f64.to_radians(); // body attach angle from top
+    let (py, cy, rb): (f64, f64, f64) = (-0.92, 0.28, 0.62); // apex y, body
+    let (delta, u, v, flat) = (28.0f64.to_radians(), 0.36, 0.45, 0.15);
+    let d = cy - py;
+    let (sa, ca) = ((d * d - rb * rb).sqrt() / d, rb / d);
+    let (tx, ty) = (rb * sa, cy - rb * ca); // natural tangent point
+    let ll = (d * d - rb * rb).sqrt();
+    let (ux, uy) = (tx / ll, (ty - py) / ll); // tangent-line direction
+    let b = tx.atan2(cy - ty) + delta;
     let (bx, by) = (rb * b.sin(), cy - rb * b.cos());
     let t3 = (b.cos(), b.sin());
-    let k = r / 0.86; // raw extent: apex -0.82, bottom 0.90
+    let k = r / 0.91; // raw extent: apex -0.92, bottom 0.90
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y - 0.04) * k);
+        let (x, y) = (x * k, (y + 0.01) * k);
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
     let tip = p(0.0, py);
-    let c1 = p(flat, py);
+    let c1 = p(flat + u * ux, py + u * uy);
     let c2 = p(bx - v * t3.0, by - v * t3.1);
     let (brx, bry) = p(bx, by);
     let (blx, bly) = p(-bx, by);
     let c3 = p(-bx + v * t3.0, by - v * t3.1);
-    let c4 = p(-flat, py);
+    let c4 = p(-flat - u * ux, py + u * uy);
     let rbk = rb * k;
     format!(
         "M{:.1},{:.1}C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\
