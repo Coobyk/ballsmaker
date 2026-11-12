@@ -1,7 +1,7 @@
-//! BallsMaker — seeded geometric avatars as SVG. One regular shape
-//! (circle, square, triangle, pentagon, hexagon, star, capsule,
-//! diamond) in ink or a seeded colour, on a light or dark field, two
-//! stadium eye cut-outs. Deterministic per seed, same seed same face.
+//! BallsMaker — seeded geometric avatars as SVG. One shape (circle,
+//! square, triangle, pentagon, hexagon, star, capsule, diamond,
+//! heart, cloud, plus) in ink or a seeded colour, on a light or dark
+//! field, two stadium eye cut-outs. Deterministic per seed.
 
 mod color;
 mod rng;
@@ -32,7 +32,7 @@ const EYE_GAP: f64 = 0.11;
 const EYE_W: f64 = 0.065;
 const EYE_H: f64 = 0.16;
 const EYE_Y: f64 = 0.50;
-const N_SHAPES: u64 = 13; // one arm per match branch below
+const N_SHAPES: u64 = 11; // one arm per match branch below
 
 /// Render a BallsMaker avatar at `size`×`size`, return SVG bytes.
 /// Seeded colour, eyes drawn, light field.
@@ -56,35 +56,25 @@ pub fn render_opts(seed: u64, size: u32, fill: Fill, eyes: bool, dark: bool) -> 
     let up = -std::f64::consts::FRAC_PI_2 + tilt;
     let t = r * CORNER_REACH;
 
-    let (path, eye_dx) = match rng.u(N_SHAPES) {
-        0 => (shape::circle(c, r * 1.1), 0.0),
+    let path = match rng.u(N_SHAPES) {
+        0 => shape::circle(c, r * 1.1),
         // square gets the largest radius — at four corners, that's
         // what reads as "the same size" next to the others
-        1 => (
-            shape::eased(
-                &shape::ngon(4, c, r * 1.45, std::f64::consts::FRAC_PI_4 + tilt),
-                t,
-                CORNER_BEND,
-            ),
-            0.0,
+        1 => shape::eased(
+            &shape::ngon(4, c, r * 1.45, std::f64::consts::FRAC_PI_4 + tilt),
+            t,
+            CORNER_BEND,
         ),
-        2 => (shape::eased(&shape::ngon(3, c, r * 1.3, up), t, CORNER_BEND), 0.0), // triangle
-        3 => (shape::eased(&shape::ngon(5, c, r * 1.18, up), t, CORNER_BEND), 0.0), // pentagon
-        4 => (shape::eased(&shape::ngon(6, c, r * 1.12, tilt), t, CORNER_BEND), 0.0), // hexagon
-        5 => (shape::eased(&shape::star(c, r * 1.22, up), t, CORNER_BEND), 0.0), // star
-        6 => (shape::capsule(c, r * 1.4, r * 2.2, tilt), 0.0),
-        7 => (shape::eased(&shape::ngon(4, c, r * 1.41, tilt), t, CORNER_BEND), 0.0), // diamond
-        8 => (shape::eased(&shape::heart(c, r * 1.15, tilt), t, CORNER_BEND), 0.0),
-        9 => (shape::eased(&shape::cloud(c, r * 1.3, tilt), t, CORNER_BEND), 0.0),
-        10 => (shape::eased(&shape::plus(c, r * 1.15, tilt), t, CORNER_BEND), 0.0),
-        // the moon's mass sits left of centre — slide the eyes onto it
-        11 => (
-            shape::eased(&shape::crescent(c, r * 1.1, tilt), t, CORNER_BEND),
-            -r * 0.42,
-        ),
-        _ => (shape::arch(c, r * 1.3, r * 1.75, tilt), 0.0),
+        2 => shape::eased(&shape::ngon(3, c, r * 1.3, up), t, CORNER_BEND), // triangle
+        3 => shape::eased(&shape::ngon(5, c, r * 1.18, up), t, CORNER_BEND), // pentagon
+        4 => shape::eased(&shape::ngon(6, c, r * 1.12, tilt), t, CORNER_BEND), // hexagon
+        5 => shape::eased(&shape::star(c, r * 1.22, up), t, CORNER_BEND), // star
+        6 => shape::capsule(c, r * 1.4, r * 2.2, tilt),
+        7 => shape::eased(&shape::ngon(4, c, r * 1.41, tilt), t, CORNER_BEND), // diamond
+        8 => shape::heart(c, r * 1.15, tilt),
+        9 => shape::cloud(c, r * 1.3, tilt),
+        _ => shape::plus(c, r * 1.15, tilt),
     };
-    let eye_x = c + eye_dx;
 
     // colour drawn after the shape pick, so shape never depends on
     // fill — and the seeded hue is drawn unconditionally so every
@@ -108,15 +98,15 @@ pub fn render_opts(seed: u64, size: u32, fill: Fill, eyes: bool, dark: bool) -> 
          data-eye-w='{:.2}%' data-eye-h='{:.2}%' data-bg='{bgc}'>\
          <rect width='{size}' height='{size}' fill='{bgc}'/>\
          <path d='{path}' fill='{body}'/>",
-        (eye_x / s - EYE_GAP / 2.0) * 100.0,
-        (eye_x / s + EYE_GAP / 2.0) * 100.0,
+        (0.5 - EYE_GAP / 2.0) * 100.0,
+        (0.5 + EYE_GAP / 2.0) * 100.0,
         EYE_Y * 100.0,
         EYE_W * 100.0,
         EYE_H * 100.0,
     );
     if eyes {
         let (ew, eh, ey) = (s * EYE_W, s * EYE_H, s * EYE_Y);
-        for ex in [eye_x - s * EYE_GAP / 2.0, eye_x + s * EYE_GAP / 2.0] {
+        for ex in [c - s * EYE_GAP / 2.0, c + s * EYE_GAP / 2.0] {
             svg += &format!(
                 "<rect x='{:.1}' y='{:.1}' width='{ew:.1}' height='{eh:.1}' \
                  rx='{:.1}' fill='{bgc}'/>",
@@ -178,35 +168,35 @@ mod tests {
             seen.insert(if a > 0 {
                 if !d.contains('L') {
                     "circle"
-                } else if a == 1 {
-                    "arch"
-                } else {
+                } else if a == 2 {
                     "capsule"
+                } else if a == 3 {
+                    "cloud"
+                } else {
+                    "plus"
                 }
             } else if q > 0 {
-                match (c, q) {
-                    (5, 5) => "star",
-                    (8, 4) => "plus",
-                    (17, 10) => "crescent",
-                    (15.., _) => "heart",
-                    _ => "cloud",
-                }
+                "star"
             } else if c == 4 {
-                // square stands axis-aligned, diamond on a point:
-                // the first point of a diamond's path sits far out
-                // on x, close to centre on y
-                let num = |s: &str| -> f64 {
-                    s.chars()
-                        .take_while(|ch| ch.is_ascii_digit() || *ch == '-' || *ch == '.')
-                        .collect::<String>()
-                        .parse()
-                        .unwrap()
-                };
-                let (mx, my) = (num(&d[1..]), num(&d[d.find(',').unwrap() + 1..]));
-                if (mx - 128.0).abs() > (my - 128.0).abs() * 2.0 {
-                    "diamond"
+                if !d.contains('L') {
+                    "heart"
                 } else {
-                    "square"
+                    // square stands axis-aligned, diamond on a point:
+                    // the first point of a diamond's path sits far out
+                    // on x, close to centre on y
+                    let num = |s: &str| -> f64 {
+                        s.chars()
+                            .take_while(|ch| ch.is_ascii_digit() || *ch == '-' || *ch == '.')
+                            .collect::<String>()
+                            .parse()
+                            .unwrap()
+                    };
+                    let (mx, my) = (num(&d[1..]), num(&d[d.find(',').unwrap() + 1..]));
+                    if (mx - 128.0).abs() > (my - 128.0).abs() * 2.0 {
+                        "diamond"
+                    } else {
+                        "square"
+                    }
                 }
             } else {
                 match c {
@@ -217,7 +207,7 @@ mod tests {
                 }
             });
         }
-        assert_eq!(seen.len(), 13, "{seen:?}");
+        assert_eq!(seen.len(), 11, "{seen:?}");
     }
 
     // Same regression, one level down: the shape draw must cover
