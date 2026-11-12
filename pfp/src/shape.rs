@@ -140,7 +140,7 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
 /// invisible.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
     let (py, cy, rb): (f64, f64, f64) = (-0.92, 0.28, 0.62); // apex y, body
-    let (delta, u, v, flat) = (28.0f64.to_radians(), 0.36, 0.45, 0.15);
+    let (delta, u, v, flat) = (28.0f64.to_radians(), 0.36, 0.45, 0.24);
     let d = cy - py;
     let (sa, ca) = ((d * d - rb * rb).sqrt() / d, rb / d);
     let (tx, ty) = (rb * sa, cy - rb * ca); // natural tangent point
