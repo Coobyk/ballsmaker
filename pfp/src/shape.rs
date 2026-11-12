@@ -133,19 +133,24 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     d + "Z"
 }
 
-/// Water drop — classic droplet: an apex point, sides that follow
-/// the tangent-line direction down to cubics easing into the body
-/// circle. `flat` blunts the apex slightly; `delta` moves the
-/// body-attach past the geometric tangent point so the blend is
-/// invisible.
+/// Water drop — classic droplet: sides that follow the tangent-line
+/// direction down to cubics easing into the body circle. The apex
+/// corner is rounded by a small arc of radius `fr` tangent to both
+/// sides (a fillet, not a cap — it stays flush with the silhouette).
+/// `delta` moves the body-attach past the geometric tangent point so
+/// the blend is invisible.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
     let (py, cy, rb): (f64, f64, f64) = (-0.92, 0.28, 0.62); // apex y, body
-    let (delta, u, v, flat) = (28.0f64.to_radians(), 0.36, 0.45, 0.24);
+    let (delta, u, v, fr) = (28.0f64.to_radians(), 0.36, 0.45, 0.14);
     let d = cy - py;
     let (sa, ca) = ((d * d - rb * rb).sqrt() / d, rb / d);
     let (tx, ty) = (rb * sa, cy - rb * ca); // natural tangent point
     let ll = (d * d - rb * rb).sqrt();
     let (ux, uy) = (tx / ll, (ty - py) / ll); // tangent-line direction
+    // fillet contact: foot of the perpendicular from the fillet
+    // circle's centre onto the side — fr*cot(h) along it from the apex
+    let s = fr * uy / ux;
+    let (crx, cry) = (ux * s, py + uy * s);
     let b = tx.atan2(cy - ty) + delta;
     let (bx, by) = (rb * b.sin(), cy - rb * b.cos());
     let t3 = (b.cos(), b.sin());
@@ -155,21 +160,22 @@ pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
         let (x, y) = (x * k, (y + 0.01) * k);
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    let tip = p(0.0, py);
-    let c1 = p(flat + u * ux, py + u * uy);
+    let (tlx, tly) = p(-crx, cry); // left fillet contact
+    let (trx, try_) = p(crx, cry); // right fillet contact
+    let c1 = p(crx + u * ux, cry + u * uy);
     let c2 = p(bx - v * t3.0, by - v * t3.1);
     let (brx, bry) = p(bx, by);
     let (blx, bly) = p(-bx, by);
     let c3 = p(-bx + v * t3.0, by - v * t3.1);
-    let c4 = p(-flat - u * ux, py + u * uy);
-    let rbk = rb * k;
+    let c4 = p(-crx - u * ux, cry + u * uy);
+    let (rbk, frk) = (rb * k, fr * k);
     format!(
-        "M{:.1},{:.1}C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\
+        "M{tlx:.1},{tly:.1}A{frk:.1},{frk:.1} 0 0 1 {trx:.1},{try_:.1}\
+         C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\
          A{rbk:.1},{rbk:.1} 0 1 1 {blx:.1},{bly:.1}\
          C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}Z",
-        tip.0, tip.1,
         c1.0, c1.1, c2.0, c2.1, brx, bry,
-        c3.0, c3.1, c4.0, c4.1, tip.0, tip.1
+        c3.0, c3.1, c4.0, c4.1, tlx, tly
     )
 }
 
