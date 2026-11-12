@@ -1,6 +1,6 @@
 //! BallsMaker — seeded geometric avatars as SVG. One shape (circle,
 //! square, triangle, pentagon, hexagon, star, capsule, diamond,
-//! cloud, ghost, flower, drop, bubble) in ink or a seeded colour,
+//! cloud, flower, drop) in ink or a seeded colour,
 //! on a light or dark field, two stadium eye cut-outs.
 //! Deterministic per seed.
 
@@ -33,7 +33,7 @@ const EYE_GAP: f64 = 0.11;
 const EYE_W: f64 = 0.065;
 const EYE_H: f64 = 0.16;
 const EYE_Y: f64 = 0.50;
-const N_SHAPES: u64 = 13; // one arm per match branch below
+const N_SHAPES: u64 = 11; // one arm per match branch below
 
 /// Render a BallsMaker avatar at `size`×`size`, return SVG bytes.
 /// Seeded colour, eyes drawn, light field.
@@ -73,10 +73,8 @@ pub fn render_opts(seed: u64, size: u32, fill: Fill, eyes: bool, dark: bool) -> 
         6 => shape::capsule(c, r * 1.4, r * 2.2, tilt),
         7 => shape::eased(&shape::ngon(4, c, r * 1.41, tilt), t, CORNER_BEND), // diamond
         8 => shape::cloud(c, r * 1.3, tilt),
-        9 => shape::ghost(c, r * 1.15, tilt),
-        10 => shape::flower(c, r * 1.15, tilt),
-        11 => shape::drop(c, r * 1.1, tilt),
-        _ => shape::eased(&shape::bubble(c, r * 1.25, tilt), r * 0.42, CORNER_BEND),
+        9 => shape::flower(c, r * 1.15, tilt),
+        _ => shape::drop(c, r * 1.1, tilt),
     };
 
     // colour drawn after the shape pick, so shape never depends on
@@ -169,21 +167,17 @@ mod tests {
                 d.matches('C').count(),
             );
             seen.insert(if a > 0 {
-                if !d.contains('L') {
+                if d.contains('C') {
+                    "drop"
+                } else if !d.contains('L') {
                     if a == 2 { "circle" } else { "flower" }
+                } else if a == 2 {
+                    "capsule"
                 } else {
-                    match (a, d.matches('L').count()) {
-                        (2, 1) => "drop",
-                        (2, _) => "capsule",
-                        (6, _) => "ghost",
-                        _ => "cloud",
-                    }
+                    "cloud"
                 }
             } else if q > 0 {
-                match (c, q) {
-                    (5, 2) => "bubble",
-                    _ => "star",
-                }
+                "star"
             } else if c == 4 {
                 // square stands axis-aligned, diamond on a point:
                 // the first point of a diamond's path sits far out
@@ -210,7 +204,7 @@ mod tests {
                 }
             });
         }
-        assert_eq!(seen.len(), 13, "{seen:?}");
+        assert_eq!(seen.len(), N_SHAPES as usize, "{seen:?}");
     }
 
     // Same regression, one level down: the shape draw must cover
