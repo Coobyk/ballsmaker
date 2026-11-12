@@ -167,14 +167,14 @@ mod tests {
                 d.matches('C').count(),
             );
             seen.insert(if a > 0 {
-                if d.contains('C') {
-                    "drop"
-                } else if !d.contains('L') {
+                if !d.contains('L') {
                     if a == 2 { "circle" } else { "flower" }
-                } else if a == 2 {
-                    "capsule"
                 } else {
-                    "cloud"
+                    match (a, d.matches('L').count()) {
+                        (2, 1) => "drop",
+                        (2, _) => "capsule",
+                        _ => "cloud",
+                    }
                 }
             } else if q > 0 {
                 "star"

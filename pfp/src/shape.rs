@@ -101,13 +101,13 @@ pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
     d + "Z"
 }
 
-/// Daisy — five circle petals on a wide ring, joined by the same
+/// Daisy — six circle petals on a wide ring, joined by the same
 /// concave fillets the cloud uses. Petals nearly tangent so the
 /// valleys between them are deep and each petal stays distinct —
 /// reads as a flower, not a scalloped circle.
 pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
-    const N: usize = 5;
-    let (rho, pr, f) = (0.78, 0.42, 0.12); // ring radius, petal r, valley r
+    const N: usize = 6;
+    let (rho, pr, f) = (0.78, 0.44, 0.14); // ring radius, petal r, valley r
     let petals: Vec<(f64, f64)> = (0..N)
         .map(|i| {
             let a = tilt - std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::TAU / N as f64;
@@ -133,39 +133,40 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     d + "Z"
 }
 
-/// Water drop — a small dome circle up top blended into a big body
-/// circle by cubic necks tangent to both. No straight segments, so
-/// the silhouette tapers smoothly from a soft tip to a fat round
-/// base. Attach angles are measured from each circle's top.
+/// Water drop — the classic emoji construction: tangent lines from
+/// a tip point down to the body circle, the tip rounded by a small
+/// circle tangent to both lines. One smooth taper, no seam.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
-    let (rd, dy, td) = (0.17, -0.7, 75.0f64.to_radians()); // dome
-    let (rb, by, tb) = (0.6, 0.28, 72.0f64.to_radians()); // body
-    let (al, be) = (0.48, 0.55); // neck handle lengths
-    let k = r / 0.875; // raw height: dome top -0.87, body bottom 0.88
+    let (py, cy, rb, rt): (f64, f64, f64, f64) = (-0.8, 0.28, 0.62, 0.22);
+    let d = cy - py;
+    let (sa, ca) = ((d * d - rb * rb).sqrt() / d, rb / d);
+    let (tx, ty) = (rb * sa, cy - rb * ca); // right tangent point
+    // tip circle centre sits on the axis where its distance to each
+    // tangent line equals rt — distance is ca·(y0 - py)
+    let y0 = py + rt / ca;
+    // contact point on the right line: project the centre on it
+    let ll = (d * d - rb * rb).sqrt();
+    let (ux, uy) = (tx / ll, (ty - py) / ll);
+    let s = (y0 - py) * uy;
+    let (cx_, cy_) = (ux * s, py + uy * s);
+    // normalize on the real bbox: tip circle top to body bottom
+    let (top, bot) = (y0 - rt, cy + rb);
+    let ext = ((bot - top) / 2.0).max(rb);
+    let off = (top + bot) / 2.0;
+    let k = r / ext;
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y + 0.005) * k); // bbox centre ~0.005 up
+        let (x, y) = (x * k, (y - off) * k);
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    let at = |cy: f64, rr: f64, a: f64| p(rr * a.sin(), cy - rr * a.cos());
-    let (dl, dr) = (at(dy, rd, -td), at(dy, rd, td));
-    let (br, bl) = (at(by, rb, tb), at(by, rb, -tb));
-    // necks: tangent off each circle, handles along the tangents
-    let (t0, t3) = ((td.cos(), td.sin()), (tb.cos(), tb.sin()));
-    let c1 = p(rd * td.sin() + al * t0.0, dy - rd * td.cos() + al * t0.1);
-    let c2 = p(rb * tb.sin() - be * t3.0, by - rb * tb.cos() - be * t3.1);
-    let c3 = p(-rb * tb.sin() + be * t3.0, by - rb * tb.cos() - be * t3.1);
-    let c4 = p(-rd * td.sin() - al * t0.0, dy - rd * td.cos() + al * t0.1);
-    let (rdk, rbk) = (rd * k, rb * k);
+    let (clx, cly) = p(-cx_, cy_);
+    let (crx, cry) = p(cx_, cy_);
+    let (brx, bry) = p(tx, ty);
+    let (blx, bly) = p(-tx, ty);
+    let (rtk, rbk) = (rt * k, rb * k);
     format!(
-        "M{:.1},{:.1}A{rdk:.1},{rdk:.1} 0 0 1 {:.1},{:.1}\
-         C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\
-         A{rbk:.1},{rbk:.1} 0 1 1 {:.1},{:.1}\
-         C{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}Z",
-        dl.0, dl.1, dr.0, dr.1,
-        c1.0, c1.1, c2.0, c2.1, br.0, br.1,
-        bl.0, bl.1,
-        c3.0, c3.1, c4.0, c4.1, dl.0, dl.1
+        "M{clx:.1},{cly:.1}A{rtk:.1},{rtk:.1} 0 0 1 {crx:.1},{cry:.1}\
+         L{brx:.1},{bry:.1}A{rbk:.1},{rbk:.1} 0 1 1 {blx:.1},{bly:.1}Z"
     )
 }
 
