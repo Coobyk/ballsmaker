@@ -69,11 +69,11 @@ pub(crate) fn eased(v: &[(f64, f64)], tr: f64, q: f64) -> String {
         let (wx, wy) = ((bx - px) / lb, (by - py) / lb);
         let reflex = (ux * wy - uy * wx) * area2 > 0.0;
         let t = if reflex {
-            // valleys get a fixed 40%-edge scoop — reflex corners
+            // valleys get a fixed 25%-edge scoop — reflex corners
             // can't take an inscribed fillet, and proportioning the
             // scoop to the edge keeps them consistent with the
             // convex rounding regardless of corner angle
-            (la * 0.4).min(lb * 0.4)
+            (la * 0.25).min(lb * 0.25)
         } else {
             tr.min(la * 0.5).min(lb * 0.5)
         };
