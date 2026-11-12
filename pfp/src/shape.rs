@@ -125,7 +125,7 @@ pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
 /// centre. Tilt falls out of the petal placement directly.
 pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     const N: usize = 6;
-    let (rho, pr, f) = (0.52, 0.5, 0.12); // ring radius, petal r, valley r
+    let (rho, pr, f) = (0.55, 0.55, 0.18); // ring radius, petal r, valley r
     let petals: Vec<(f64, f64)> = (0..N)
         .map(|i| {
             let a = tilt + i as f64 * std::f64::consts::TAU / N as f64;
@@ -135,7 +135,7 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     let joins: Vec<_> = (0..N)
         .map(|i| valley(petals[i], pr, petals[(i + 1) % N], pr, f, (0.0, 0.0)))
         .collect();
-    let k = r / 1.02; // raw extent is the ring plus a petal
+    let k = r / 1.1; // raw extent is the ring plus a petal
     let p = |x: f64, y: f64| (c + x * k, c + y * k);
     let (prk, fk) = (pr * k, f * k);
     let m = p(joins[N - 1].1 .0, joins[N - 1].1 .1);
@@ -151,60 +151,70 @@ pub(crate) fn flower(c: f64, r: f64, tilt: f64) -> String {
     d + "Z"
 }
 
-/// Ghost — semicircle head, straight sides, three scalloped hem
-/// dips along the bottom. `r` is the desired half-extent.
+/// Ghost — semicircle head, straight sides, and a hem of rounded
+/// toes separated by scoops. Toes and scoops are both semicircles,
+/// so every joint along the hem shares a vertical tangent — the
+/// feet read soft, never pointy.
 pub(crate) fn ghost(c: f64, r: f64, tilt: f64) -> String {
-    let (a, sy, by) = (0.7, -0.15, 0.52); // half-width, shoulder y, hem y
-    let k = r / 0.85; // raw height: head top -0.85, feet 0.52
+    let (a, sy, by) = (0.72, -0.15, 0.4); // half-width, shoulder y, hem y
+    let (u, v) = (0.12, 0.18); // toe radius, scoop radius; 6u+4v = 2a
+    let k = r / 0.87; // raw height: head top -0.87, toes 0.52
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y + 0.165) * k); // bbox centre ~0.165 up
+        let (x, y) = (x * k, (y + 0.175) * k); // bbox centre ~0.175 up
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    let (bl, br) = (p(-a, by), p(a, by));
-    let (sl, sr) = (p(-a, sy), p(a, sy));
-    let (tr, hr) = (a * k, a / 3.0 * k); // head arc, hem scoop
-    let (h1, h2) = (p(a / 3.0, by), p(-a / 3.0, by));
-    format!(
+    let (tr, uk, vk) = (a * k, u * k, v * k);
+    let (bl, sl, sr) = (p(-a, by), p(-a, sy), p(a, sy));
+    // hem points, right to left: toe end / scoop end alternating
+    let hem = [
+        p(a - 2.0 * u, by),
+        p(a - 2.0 * u - 2.0 * v, by),
+        p(a - 4.0 * u - 2.0 * v, by),
+        p(a - 4.0 * u - 4.0 * v, by),
+        p(-a, by),
+    ];
+    let mut d = format!(
         "M{:.1},{:.1}L{:.1},{:.1}\
-         A{tr:.1},{tr:.1} 0 0 1 {:.1},{:.1}L{:.1},{:.1}\
-         A{hr:.1},{hr:.1} 0 0 0 {:.1},{:.1}\
-         A{hr:.1},{hr:.1} 0 0 0 {:.1},{:.1}\
-         A{hr:.1},{hr:.1} 0 0 0 {:.1},{:.1}Z",
-        bl.0, bl.1, sl.0, sl.1, sr.0, sr.1, br.0, br.1,
-        h1.0, h1.1, h2.0, h2.1, bl.0, bl.1
-    )
+         A{tr:.1},{tr:.1} 0 0 1 {:.1},{:.1}L{:.1},{:.1}",
+        bl.0, bl.1, sl.0, sl.1, sr.0, sr.1, p(a, by).0, p(a, by).1
+    );
+    for (i, h) in hem.iter().enumerate() {
+        let (rr, sweep) = if i % 2 == 0 { (uk, 1) } else { (vk, 0) };
+        d += &format!("A{rr:.1},{rr:.1} 0 0 {sweep} {:.1},{:.1}", h.0, h.1);
+    }
+    d + "Z"
 }
 
-/// Water drop — circle bottom, tangent sides meeting at a soft
-/// quadratic tip. `r` is the desired half-extent.
+/// Water drop — a small dome circle blended into a big body circle
+/// by straight external tangents; every join is tangent-smooth.
 pub(crate) fn drop(c: f64, r: f64, tilt: f64) -> String {
-    // body circle (0,0.15) r .65, apex (0,-0.95); tip cap endpoints
-    // (±0.12,-0.786) sit on the apex→tangent lines so the cap's
-    // control at the apex keeps the sides tangent-smooth
-    let k = r / 0.89;
+    // top circle (0,-0.7) r .22, body circle (0,0.2) r .62 — the
+    // external tangents touch both at ±63.6° from vertical
+    let k = r / 0.92;
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y + 0.085) * k); // bbox centre ~0.085 up
+        let (x, y) = (x * k, (y + 0.05) * k); // bbox centre ~0.05 up
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
-    let (tl, tc, tr) = (p(-0.12, -0.786), p(0.0, -0.95), p(0.12, -0.786));
-    let (t1, t2) = (p(0.525, -0.235), p(-0.525, -0.235));
-    let br = 0.65 * k;
+    let (tl, tr) = (p(-0.197, -0.798), p(0.197, -0.798));
+    let (bl, br) = (p(-0.554, -0.078), p(0.554, -0.078));
+    let (tk, bk) = (0.22 * k, 0.62 * k);
     format!(
-        "M{:.1},{:.1}Q{:.1},{:.1} {:.1},{:.1}L{:.1},{:.1}\
-         A{br:.1},{br:.1} 0 1 1 {:.1},{:.1}L{:.1},{:.1}Z",
-        tl.0, tl.1, tc.0, tc.1, tr.0, tr.1, t1.0, t1.1, t2.0, t2.1, tl.0, tl.1
+        "M{:.1},{:.1}A{tk:.1},{tk:.1} 0 0 0 {:.1},{:.1}\
+         L{:.1},{:.1}A{bk:.1},{bk:.1} 0 1 0 {:.1},{:.1}Z",
+        tr.0, tr.1, tl.0, tl.1, bl.0, bl.1, br.0, br.1
     )
 }
 
-/// Speech bubble — rounded square with a little tail dipping
-/// down-left, as a vertex loop for `eased`.
+/// Speech bubble — a well-rounded rectangle with a small tail nub
+/// on the bottom edge, as a vertex loop for `eased`. iMessage-ish:
+/// big corner rounding, smooth little tail.
 pub(crate) fn bubble(c: f64, r: f64, tilt: f64) -> Vec<(f64, f64)> {
-    let (a, b) = (0.8, 0.6);
+    let (a, b) = (0.78, 0.58);
     let pts = [
         (-a, -b), (a, -b), (a, b),
-        (0.25, b), (-0.3, b + 0.3), (-0.05, b),
+        (0.66, b), (0.48, b + 0.2), (0.3, b),
         (-a, b),
     ];
     normalize(&pts, c, r, tilt)

@@ -76,7 +76,7 @@ pub fn render_opts(seed: u64, size: u32, fill: Fill, eyes: bool, dark: bool) -> 
         9 => shape::ghost(c, r * 1.15, tilt),
         10 => shape::flower(c, r * 1.15, tilt),
         11 => shape::drop(c, r * 1.1, tilt),
-        _ => shape::eased(&shape::bubble(c, r * 1.25, tilt), t, CORNER_BEND),
+        _ => shape::eased(&shape::bubble(c, r * 1.25, tilt), r * 0.42, CORNER_BEND),
     };
 
     // colour drawn after the shape pick, so shape never depends on
@@ -172,10 +172,10 @@ mod tests {
                 if !d.contains('L') {
                     if a == 2 { "circle" } else { "flower" }
                 } else {
-                    match a {
-                        1 => "drop",
-                        2 => "capsule",
-                        4 => "ghost",
+                    match (a, d.matches('L').count()) {
+                        (2, 1) => "drop",
+                        (2, _) => "capsule",
+                        (6, _) => "ghost",
                         _ => "cloud",
                     }
                 }
