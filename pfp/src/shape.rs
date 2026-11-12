@@ -55,16 +55,16 @@ fn valley(c1: (f64, f64), r1: f64, c2: (f64, f64), r2: f64, f: f64) -> ((f64, f6
 /// outer bumps sit tangent to the baseline.
 pub(crate) fn cloud(c: f64, r: f64, tilt: f64) -> String {
     let bumps = [
-        ((-0.6, 0.12), 0.4),
-        ((-0.22, -0.25), 0.62),
-        ((0.3, -0.2), 0.58),
-        ((0.62, 0.12), 0.4),
+        ((-0.68, 0.17), 0.35),
+        ((-0.3, -0.1), 0.46),
+        ((0.16, -0.22), 0.58),
+        ((0.58, 0.04), 0.48),
     ];
-    let (f, base) = (0.18, 0.52); // valley radius, baseline y
-    let k = r / 1.02; // raw outline spans about ±1.02
+    let (f, base) = (0.07, 0.52); // valley radius, baseline y
+    let k = r / 1.06; // raw outline spans about ±1.06
     let (cs, sn) = (tilt.cos(), tilt.sin());
     let p = |x: f64, y: f64| {
-        let (x, y) = (x * k, (y + 0.17) * k); // bbox centre is ~0.17 up
+        let (x, y) = (x * k, (y + 0.14) * k); // bbox centre is ~0.14 up
         (c + x * cs - y * sn, c + x * sn + y * cs)
     };
     // (t on left bump, t on right bump) per gap between neighbours
